@@ -241,6 +241,8 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                     onSortChange = { viewModel.setCommentSort(it) },
                     onBack = { viewModel.closeDetail() },
                     onAuthorClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
+                    onExpandText = { viewModel.expandLongText(post.id, isQuote = false) },
+                    onExpandQuoteText = { viewModel.expandLongText(post.id, isQuote = true) },
                     onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
                     onQuoteImageClick = { idx -> viewModel.openLightbox(post.id, idx, isQuoteMedia = true) },
                     onCommentLike = { cId -> viewModel.toggleCommentLike(post.id, cId) },

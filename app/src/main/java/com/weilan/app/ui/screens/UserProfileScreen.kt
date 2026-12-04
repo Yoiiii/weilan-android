@@ -420,6 +420,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.userPostsItems(
             WeiboPostCard(
                 post = post,
                 onPostClick = { viewModel.openDetail(post.id) },
+                onExpandText = { viewModel.expandLongText(post.id, isQuote = false) },
+                onExpandQuoteText = { viewModel.expandLongText(post.id, isQuote = true) },
                 onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
                 onQuoteImageClick = { idx -> viewModel.openLightbox(post.id, idx, isQuoteMedia = true) },
                 onVideoClick = { viewModel.openVideo(post.id) },

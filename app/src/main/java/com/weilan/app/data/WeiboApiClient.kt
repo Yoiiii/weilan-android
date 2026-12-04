@@ -267,6 +267,19 @@ class WeiboApiClient {
         }
     }
 
+    /** Fetch full unabridged text for a long Weibo post */
+    suspend fun fetchLongText(cookie: String, xsrf: String, mid: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (mid.isBlank()) error("缺少微博 ID")
+            val url = "https://m.weibo.cn/statuses/extend?id=$mid"
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build())
+                ?: error("获取长文失败")
+            val longHtml = root.obj("data")?.str("longTextContent")
+            if (longHtml.isNullOrBlank()) error("未返回完整正文")
+            cleanHtml(longHtml)
+        }
+    }
+
     /** Publish a new Weibo status with optional picIds & visibility */
     suspend fun publishStatus(
         cookie: String,
@@ -620,7 +633,9 @@ class WeiboApiClient {
         val verifiedBadge = parseVerifiedBadge(user)
         val vipLevel = user?.int("mbrank") ?: 0
         val isSvip = (user?.int("mbtype") ?: 0) >= 12
-        val text = cleanHtml(mblog.str("raw_text") ?: mblog.str("text").orEmpty())
+        val rawCleanText = cleanHtml(mblog.str("raw_text") ?: mblog.str("text").orEmpty())
+        val isLongText = (mblog.bool("isLongText") == true) || rawCleanText.endsWith("全文")
+        val text = if (isLongText) stripTrailingFullTextTag(rawCleanText) else rawCleanText
         val source = cleanHtml(mblog.str("source").orEmpty()).ifBlank { "微博客户端" }
         val created = formatCreatedAt(mblog.str("created_at").orEmpty())
 
@@ -639,12 +654,15 @@ class WeiboApiClient {
             val rtAuthor = rtUser?.str("screen_name") ?: "原博主"
             val rtUid = rtUser?.str("id") ?: rtUser?.long("id")?.toString().orEmpty()
             val rtMid = rt.str("id") ?: rt.str("mid").orEmpty()
+            val rtRawText = cleanHtml(rt.str("raw_text") ?: rt.str("text").orEmpty())
+            val rtIsLong = (rt.bool("isLongText") == true) || rtRawText.endsWith("全文")
             QuotePost(
                 rawMid = rtMid,
                 authorUid = rtUid,
                 author = "@$rtAuthor",
                 time = formatCreatedAt(rt.str("created_at").orEmpty()),
-                text = cleanHtml(rt.str("raw_text") ?: rt.str("text").orEmpty()),
+                text = if (rtIsLong) stripTrailingFullTextTag(rtRawText) else rtRawText,
+                isLongText = rtIsLong,
                 mediaArts = parseMediaArts(rt),
                 videoMeta = parseVideoMeta(rt.obj("page_info"))
             )
@@ -670,6 +688,7 @@ class WeiboApiClient {
             time = created,
             source = source,
             text = text,
+            isLongText = isLongText,
             mediaArts = pics,
             videoMeta = videoMeta,
             articleCard = articleCard,
@@ -766,6 +785,12 @@ class WeiboApiClient {
             vType == 0 -> VerifiedBadgeType.YELLOW_V
             else -> VerifiedBadgeType.YELLOW_V
         }
+    }
+
+    private fun stripTrailingFullTextTag(text: String): String {
+        return text
+            .replace(Regex("(\\.\\.\\.|…)?\\s*全文\\s*$"), "…")
+            .trimEnd()
     }
 
     private fun cleanHtml(raw: String): String {

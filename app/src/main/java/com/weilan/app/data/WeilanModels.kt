@@ -39,6 +39,8 @@ data class QuotePost(
     val author: String,
     val time: String,
     val text: String,
+    val isLongText: Boolean = false,
+    val isExpanded: Boolean = false,
     val mediaArts: List<MediaArt> = emptyList(),
     val videoMeta: VideoMeta? = null
 )
@@ -90,6 +92,8 @@ data class WeiboPost(
     val time: String,
     val source: String,
     val text: String,
+    val isLongText: Boolean = false,
+    val isExpanded: Boolean = false,
     val mediaArts: List<MediaArt> = emptyList(),
     val videoMeta: VideoMeta? = null,
     val articleCard: ArticleCard? = null,

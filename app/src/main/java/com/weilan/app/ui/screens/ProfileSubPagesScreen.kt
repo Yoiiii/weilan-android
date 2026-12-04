@@ -106,6 +106,8 @@ fun ProfileSubPageScreen(
                             post = post,
                             onPostClick = { viewModel.openDetail(post.id) },
                             onAvatarClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
+                            onExpandText = { viewModel.expandLongText(post.id, isQuote = false) },
+                            onExpandQuoteText = { viewModel.expandLongText(post.id, isQuote = true) },
                             onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
                             onQuoteImageClick = { idx -> viewModel.openLightbox(post.id, idx, isQuoteMedia = true) },
                             onVideoClick = { viewModel.openVideo(post.id) },

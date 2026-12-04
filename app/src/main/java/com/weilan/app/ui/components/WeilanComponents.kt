@@ -1,5 +1,6 @@
 package com.weilan.app.ui.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -442,6 +443,7 @@ fun BentoMediaGrid(
 fun QuotePostBlock(
     quote: QuotePost,
     onImageClick: (Int) -> Unit,
+    onExpandClick: () -> Unit = {},
     onVideoClick: () -> Unit = {}
 ) {
     val colors = LocalWeilanColors.current
@@ -455,6 +457,7 @@ fun QuotePostBlock(
             .clip(RoundedCornerShape(16.dp))
             .background(quoteBg)
             .border(0.8.dp, colors.border, RoundedCornerShape(16.dp))
+            .animateContentSize()
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -468,7 +471,21 @@ fun QuotePostBlock(
         }
 
         if (quote.text.isNotBlank()) {
-            RichWeiboText(text = quote.text)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                RichWeiboText(text = quote.text)
+                if (quote.isLongText && !quote.isExpanded) {
+                    Text(
+                        text = "查看全文",
+                        color = colors.accentText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onExpandClick)
+                            .padding(vertical = 2.dp, horizontal = 2.dp)
+                    )
+                }
+            }
         }
 
         if (quote.mediaArts.isNotEmpty()) {
@@ -532,6 +549,8 @@ fun WeiboPostCard(
     post: WeiboPost,
     onPostClick: () -> Unit,
     onAvatarClick: () -> Unit = {},
+    onExpandText: () -> Unit = {},
+    onExpandQuoteText: () -> Unit = {},
     onImageClick: (Int) -> Unit,
     onQuoteImageClick: (Int) -> Unit = {},
     onVideoClick: () -> Unit,
@@ -549,6 +568,7 @@ fun WeiboPostCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onPostClick)
+                .animateContentSize()
                 .padding(horizontal = 14.dp, vertical = 14.dp)
         ) {
             // Author Row
@@ -612,6 +632,19 @@ fun WeiboPostCard(
 
             Spacer(Modifier.height(10.dp))
             RichWeiboText(text = post.text)
+            if (post.isLongText && !post.isExpanded) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "查看全文",
+                    color = colors.accentText,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onExpandText)
+                        .padding(vertical = 2.dp, horizontal = 2.dp)
+                )
+            }
 
             // Media Grid
             if (post.mediaArts.isNotEmpty()) {
@@ -708,6 +741,7 @@ fun WeiboPostCard(
                 QuotePostBlock(
                     quote = quote,
                     onImageClick = onQuoteImageClick,
+                    onExpandClick = onExpandQuoteText,
                     onVideoClick = onVideoClick
                 )
             }

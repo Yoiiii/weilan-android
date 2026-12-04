@@ -496,11 +496,40 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         showToast(if (saved) "已加入收藏夹" else "已取消收藏")
     }
 
+    fun expandLongText(postId: Long, isQuote: Boolean = false) {
+        val state = _uiState.value
+        val post = state.findPostById(postId) ?: return
+        val targetMid = if (isQuote) post.quote?.rawMid.orEmpty() else post.rawMid
+        if (targetMid.isBlank()) return
+        viewModelScope.launch {
+            val res = api.fetchLongText(state.session.cookie, state.session.xsrfToken, targetMid)
+            res.onSuccess { fullText ->
+                updatePostAcrossLists(postId) { p ->
+                    if (isQuote) {
+                        p.copy(quote = p.quote?.copy(text = fullText, isExpanded = true))
+                    } else {
+                        p.copy(text = fullText, isExpanded = true)
+                    }
+                }
+            }.onFailure { err ->
+                showToast(err.message ?: "获取全文失败")
+            }
+        }
+    }
+
     // --- Detail, Comments & Sub-Comments ---
     fun openDetail(postId: Long) {
         _uiState.update { it.copy(activeDetailPostId = postId) }
         val state = _uiState.value
         val post = state.findPostById(postId)
+        if (post != null) {
+            if (post.isLongText && !post.isExpanded) {
+                expandLongText(postId, isQuote = false)
+            }
+            if (post.quote?.isLongText == true && !post.quote.isExpanded) {
+                expandLongText(postId, isQuote = true)
+            }
+        }
         if (post != null && state.isLoggedIn && post.comments.isEmpty()) {
             viewModelScope.launch {
                 _uiState.update { it.copy(isLoadingComments = true) }

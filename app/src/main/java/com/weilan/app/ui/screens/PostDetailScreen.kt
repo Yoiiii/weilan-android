@@ -64,6 +64,8 @@ fun PostDetailScreen(
     onSortChange: (CommentSort) -> Unit,
     onBack: () -> Unit,
     onAuthorClick: () -> Unit = {},
+    onExpandText: () -> Unit = {},
+    onExpandQuoteText: () -> Unit = {},
     onImageClick: (Int) -> Unit,
     onQuoteImageClick: (Int) -> Unit = {},
     onCommentLike: (Long) -> Unit,
@@ -165,13 +167,30 @@ fun PostDetailScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     RichWeiboText(text = post.text)
+                    if (post.isLongText && !post.isExpanded) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "查看全文",
+                            color = colors.accentText,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onExpandText)
+                                .padding(vertical = 2.dp, horizontal = 2.dp)
+                        )
+                    }
                     if (post.mediaArts.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         BentoMediaGrid(mediaArts = post.mediaArts, onImageClick = onImageClick)
                     }
                     post.quote?.let { quote ->
                         Spacer(Modifier.height(12.dp))
-                        QuotePostBlock(quote = quote, onImageClick = onQuoteImageClick)
+                        QuotePostBlock(
+                            quote = quote,
+                            onImageClick = onQuoteImageClick,
+                            onExpandClick = onExpandQuoteText
+                        )
                     }
                 }
                 HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
