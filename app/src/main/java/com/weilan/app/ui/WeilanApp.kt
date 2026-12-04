@@ -242,6 +242,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                     onBack = { viewModel.closeDetail() },
                     onAuthorClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
                     onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
+                    onQuoteImageClick = { idx -> viewModel.openLightbox(post.id, idx, isQuoteMedia = true) },
                     onCommentLike = { cId -> viewModel.toggleCommentLike(post.id, cId) },
                     onOpenSubComments = { cId -> viewModel.openSubCommentSheet(post.id, cId) },
                     onSendComment = { txt, target -> viewModel.addComment(post.id, txt, target) },
@@ -298,6 +299,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                 GalleryLightboxOverlay(
                     post = lbPost,
                     initialIndex = lb.index,
+                    isQuoteMedia = lb.isQuoteMedia,
                     onIndexChanged = { idx -> viewModel.setLightboxIndex(idx) },
                     onSaveOriginal = { viewModel.saveCurrentLightboxImage() },
                     onClose = { viewModel.closeLightbox() }

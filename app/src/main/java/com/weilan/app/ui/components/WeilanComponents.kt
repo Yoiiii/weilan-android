@@ -65,6 +65,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.weilan.app.data.ArtScene
 import com.weilan.app.data.MediaArt
+import com.weilan.app.data.QuotePost
 import com.weilan.app.data.VerifiedBadgeType
 import com.weilan.app.data.WeiboPost
 import com.weilan.app.ui.theme.FeedLayoutStyle
@@ -438,11 +439,101 @@ fun BentoMediaGrid(
 }
 
 @Composable
+fun QuotePostBlock(
+    quote: QuotePost,
+    onImageClick: (Int) -> Unit,
+    onVideoClick: () -> Unit = {}
+) {
+    val colors = LocalWeilanColors.current
+    val prefs = LocalWeilanPrefs.current
+    // Subtle, light tonal background — clearly distinct without looking heavy gray
+    val quoteBg = if (prefs.isDark) Color(0xFF161920) else Color(0xFFF7F8FA)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(quoteBg)
+            .border(0.8.dp, colors.border, RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(quote.author, color = colors.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(quote.time, color = colors.textTertiary, fontSize = 11.sp)
+        }
+
+        if (quote.text.isNotBlank()) {
+            RichWeiboText(text = quote.text)
+        }
+
+        if (quote.mediaArts.isNotEmpty()) {
+            BentoMediaGrid(mediaArts = quote.mediaArts, onImageClick = onImageClick)
+        }
+
+        quote.videoMeta?.let { video ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(165.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(listOf(video.startColor, video.endColor)))
+                    .clickable(onClick = onVideoClick)
+            ) {
+                if (!video.coverUrl.isNullOrBlank()) {
+                    WeiboNetworkImage(
+                        url = video.coverUrl,
+                        contentDescription = video.title,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x78000000))
+                        .border(1.dp, Color(0x44FFFFFF), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, "播放视频", tint = Color.White, modifier = Modifier.size(24.dp))
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000))))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = video.title,
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(video.duration, color = Color.White, fontSize = 10.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun WeiboPostCard(
     post: WeiboPost,
     onPostClick: () -> Unit,
     onAvatarClick: () -> Unit = {},
     onImageClick: (Int) -> Unit,
+    onQuoteImageClick: (Int) -> Unit = {},
     onVideoClick: () -> Unit,
     onLikeClick: () -> Unit,
     onRepostClick: () -> Unit,
@@ -611,27 +702,14 @@ fun WeiboPostCard(
                 }
             }
 
-            // Tonal Nested Quote Card
+            // Tonal Nested Quote Card (full text + images + video)
             post.quote?.let { quote ->
                 Spacer(Modifier.height(10.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.surface2)
-                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(quote.author, color = colors.accentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text(quote.time, color = colors.textTertiary, fontSize = 11.sp)
-                    }
-                    Text(quote.text, color = colors.textSecondary, fontSize = 12.5.sp, lineHeight = 19.sp)
-                }
+                QuotePostBlock(
+                    quote = quote,
+                    onImageClick = onQuoteImageClick,
+                    onVideoClick = onVideoClick
+                )
             }
 
             Spacer(Modifier.height(12.dp))

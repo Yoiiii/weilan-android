@@ -421,6 +421,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.userPostsItems(
                 post = post,
                 onPostClick = { viewModel.openDetail(post.id) },
                 onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
+                onQuoteImageClick = { idx -> viewModel.openLightbox(post.id, idx, isQuoteMedia = true) },
                 onVideoClick = { viewModel.openVideo(post.id) },
                 onLikeClick = { viewModel.toggleLike(post.id) },
                 onRepostClick = { viewModel.repost(post.id) },

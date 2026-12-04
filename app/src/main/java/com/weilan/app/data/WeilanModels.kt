@@ -34,9 +34,13 @@ data class ArticleCard(
 )
 
 data class QuotePost(
+    val rawMid: String = "",
+    val authorUid: String = "",
     val author: String,
     val time: String,
-    val text: String
+    val text: String,
+    val mediaArts: List<MediaArt> = emptyList(),
+    val videoMeta: VideoMeta? = null
 )
 
 data class SubComment(

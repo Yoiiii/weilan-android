@@ -95,7 +95,11 @@ class WeiboApiClient {
             if (userInfo != null) {
                 screenName = userInfo.str("screen_name") ?: screenName
                 avatarUrl = fixUrl(userInfo.str("avatar_hd") ?: userInfo.str("profile_image_url").orEmpty())
-                coverUrl = fixUrl(userInfo.str("cover_image_phone").orEmpty())
+                coverUrl = fixUrl(
+                    userInfo.str("cover_image_phone")
+                        ?: userInfo.str("cover_image")
+                        ?: ""
+                )
                 description = userInfo.str("description").orEmpty()
                 followCount = userInfo.int("follow_count") ?: 0
                 followersCount = userInfo.int("followers_count") ?: 0
@@ -509,7 +513,7 @@ class WeiboApiClient {
                 uid = resolvedUid,
                 screenName = u.str("screen_name") ?: "微博用户",
                 avatarUrl = fixUrl(u.str("avatar_hd") ?: u.str("profile_image_url").orEmpty()).ifBlank { null },
-                coverUrl = fixUrl(u.str("cover_image_phone").orEmpty()).ifBlank { null },
+                coverUrl = fixUrl(u.str("cover_image_phone") ?: u.str("cover_image").orEmpty()).ifBlank { null },
                 description = u.str("description").orEmpty(),
                 verifiedReason = u.str("verified_reason").orEmpty(),
                 verifiedBadge = parseVerifiedBadge(u),
@@ -621,71 +625,28 @@ class WeiboApiClient {
         val created = formatCreatedAt(mblog.str("created_at").orEmpty())
 
         // Pictures
-        val pics = mblog.arr("pics").orEmpty().mapIndexedNotNull { idx, pEl ->
-            val pObj = pEl.asObj() ?: return@mapIndexedNotNull null
-            val smallUrl = fixUrl(pObj.str("url").orEmpty())
-            val largeUrl = fixUrl(pObj.obj("large")?.str("url") ?: smallUrl)
-            if (smallUrl.isBlank()) return@mapIndexedNotNull null
-            val geo = pObj.obj("geo")
-            val w = geo?.int("width") ?: 0
-            val h = geo?.int("height") ?: 0
-            val badge = when {
-                largeUrl.endsWith(".gif", ignoreCase = true) -> "GIF"
-                h > 0 && w > 0 && h > w * 2.2 -> "长图"
-                else -> ""
-            }
-            MediaArt(
-                title = "图片 ${idx + 1}",
-                exif = if (w > 0 && h > 0) "${w} × ${h} · 原图" else "高清原图",
-                badge = badge,
-                imageUrl = smallUrl,
-                largeImageUrl = largeUrl
-            )
-        }
+        val pics = parseMediaArts(mblog)
 
         // Video or Article from page_info
-        var videoMeta: VideoMeta? = null
-        var articleCard: ArticleCard? = null
         val pageInfo = mblog.obj("page_info")
-        if (pageInfo != null) {
-            val type = pageInfo.str("type").orEmpty()
-            if (type == "video") {
-                val mediaInfo = pageInfo.obj("media_info")
-                val streamUrl = fixUrl(
-                    mediaInfo?.str("mp4_720p_mp4")
-                        ?: mediaInfo?.str("mp4_hd_url")
-                        ?: mediaInfo?.str("stream_url_hd")
-                        ?: mediaInfo?.str("stream_url")
-                        ?: ""
-                )
-                val coverUrl = fixUrl(pageInfo.obj("page_pic")?.str("url").orEmpty())
-                val durationSec = mediaInfo?.int("duration") ?: 0
-                val durationStr = if (durationSec > 0) "%02d:%02d".format(durationSec / 60, durationSec % 60) else "视频"
-                videoMeta = VideoMeta(
-                    title = pageInfo.str("title") ?: pageInfo.str("content1") ?: "微博视频",
-                    duration = durationStr,
-                    views = pageInfo.str("content2").orEmpty().ifBlank { "高清播放" },
-                    coverUrl = coverUrl.ifBlank { null },
-                    streamUrl = streamUrl.ifBlank { null }
-                )
-            } else if (type == "article") {
-                articleCard = ArticleCard(
-                    tag = "头条文章",
-                    title = pageInfo.str("page_title") ?: pageInfo.str("title") ?: "查看全文",
-                    summary = pageInfo.str("content1").orEmpty(),
-                    url = pageInfo.str("page_url")
-                )
-            }
-        }
+        val videoMeta = parseVideoMeta(pageInfo)
+        val articleCard = parseArticleCard(pageInfo)
 
-        // Retweeted quote
+        // Retweeted quote (full text + images + video)
         val retweet = mblog.obj("retweeted_status")
         val quote = retweet?.let { rt ->
-            val rtAuthor = rt.obj("user")?.str("screen_name") ?: "原博主"
+            val rtUser = rt.obj("user")
+            val rtAuthor = rtUser?.str("screen_name") ?: "原博主"
+            val rtUid = rtUser?.str("id") ?: rtUser?.long("id")?.toString().orEmpty()
+            val rtMid = rt.str("id") ?: rt.str("mid").orEmpty()
             QuotePost(
+                rawMid = rtMid,
+                authorUid = rtUid,
                 author = "@$rtAuthor",
                 time = formatCreatedAt(rt.str("created_at").orEmpty()),
-                text = cleanHtml(rt.str("raw_text") ?: rt.str("text").orEmpty())
+                text = cleanHtml(rt.str("raw_text") ?: rt.str("text").orEmpty()),
+                mediaArts = parseMediaArts(rt),
+                videoMeta = parseVideoMeta(rt.obj("page_info"))
             )
         }
 
@@ -717,6 +678,64 @@ class WeiboApiClient {
             reposts = mblog.int("reposts_count") ?: 0,
             commentsCount = mblog.int("comments_count") ?: 0,
             liked = mblog.bool("favorited") ?: false
+        )
+    }
+
+    private fun parseMediaArts(mblog: JsonObject): List<MediaArt> {
+        return mblog.arr("pics").orEmpty().mapIndexedNotNull { idx, pEl ->
+            val pObj = pEl.asObj() ?: return@mapIndexedNotNull null
+            val smallUrl = fixUrl(pObj.str("url").orEmpty())
+            val largeUrl = fixUrl(pObj.obj("large")?.str("url") ?: smallUrl)
+            if (smallUrl.isBlank()) return@mapIndexedNotNull null
+            val geo = pObj.obj("geo")
+            val w = geo?.int("width") ?: 0
+            val h = geo?.int("height") ?: 0
+            val badge = when {
+                largeUrl.endsWith(".gif", ignoreCase = true) -> "GIF"
+                h > 0 && w > 0 && h > w * 2.2 -> "长图"
+                else -> ""
+            }
+            MediaArt(
+                title = "图片 ${idx + 1}",
+                exif = if (w > 0 && h > 0) "${w} × ${h} · 原图" else "高清原图",
+                badge = badge,
+                imageUrl = smallUrl,
+                largeImageUrl = largeUrl
+            )
+        }
+    }
+
+    private fun parseVideoMeta(pageInfo: JsonObject?): VideoMeta? {
+        if (pageInfo == null) return null
+        if (pageInfo.str("type").orEmpty() != "video") return null
+        val mediaInfo = pageInfo.obj("media_info")
+        val streamUrl = fixUrl(
+            mediaInfo?.str("mp4_720p_mp4")
+                ?: mediaInfo?.str("mp4_hd_url")
+                ?: mediaInfo?.str("stream_url_hd")
+                ?: mediaInfo?.str("stream_url")
+                ?: ""
+        )
+        val coverUrl = fixUrl(pageInfo.obj("page_pic")?.str("url").orEmpty())
+        val durationSec = mediaInfo?.int("duration") ?: 0
+        val durationStr = if (durationSec > 0) "%02d:%02d".format(durationSec / 60, durationSec % 60) else "视频"
+        return VideoMeta(
+            title = pageInfo.str("title") ?: pageInfo.str("content1") ?: "微博视频",
+            duration = durationStr,
+            views = pageInfo.str("content2").orEmpty().ifBlank { "高清播放" },
+            coverUrl = coverUrl.ifBlank { null },
+            streamUrl = streamUrl.ifBlank { null }
+        )
+    }
+
+    private fun parseArticleCard(pageInfo: JsonObject?): ArticleCard? {
+        if (pageInfo == null) return null
+        if (pageInfo.str("type").orEmpty() != "article") return null
+        return ArticleCard(
+            tag = "头条文章",
+            title = pageInfo.str("page_title") ?: pageInfo.str("title") ?: "查看全文",
+            summary = pageInfo.str("content1").orEmpty(),
+            url = pageInfo.str("page_url")
         )
     }
 

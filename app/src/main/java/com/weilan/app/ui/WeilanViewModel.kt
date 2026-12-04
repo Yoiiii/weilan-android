@@ -48,7 +48,7 @@ enum class HotBoard(val label: String, val filterType: String) {
     SOCIAL("社会榜", "socialevent")
 }
 
-data class LightboxState(val postId: Long, val index: Int)
+data class LightboxState(val postId: Long, val index: Int, val isQuoteMedia: Boolean = false)
 data class StandaloneImageState(val url: String, val title: String, val subtitle: String)
 data class LiveRoomState(val title: String, val url: String)
 
@@ -156,11 +156,9 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             if (stored.session.isLoggedIn) {
                 refreshTimeline()
                 refreshInbox(silent = true)
-                if (stored.session.coverUrl.isBlank()) {
-                    api.fetchSessionProfile(stored.session.cookie).onSuccess { refreshed ->
-                        prefsRepo.saveSession(refreshed)
-                        _uiState.update { it.copy(session = refreshed) }
-                    }
+                api.fetchSessionProfile(stored.session.cookie).onSuccess { refreshed ->
+                    prefsRepo.saveSession(refreshed)
+                    _uiState.update { it.copy(session = refreshed) }
                 }
             }
         }
@@ -591,7 +589,9 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
     fun closeSubCommentSheet() = _uiState.update { it.copy(activeSubComment = null) }
 
     // --- Lightbox & Save Original Image ---
-    fun openLightbox(postId: Long, index: Int) = _uiState.update { it.copy(lightbox = LightboxState(postId, index)) }
+    fun openLightbox(postId: Long, index: Int, isQuoteMedia: Boolean = false) = _uiState.update {
+        it.copy(lightbox = LightboxState(postId, index, isQuoteMedia))
+    }
     fun setLightboxIndex(index: Int) = _uiState.update { s ->
         s.lightbox?.let { s.copy(lightbox = it.copy(index = index)) } ?: s
     }
@@ -619,7 +619,8 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val lb = state.lightbox ?: return
         val post = state.findPostById(lb.postId) ?: return
-        val art = post.mediaArts.getOrNull(lb.index) ?: return
+        val arts = if (lb.isQuoteMedia) post.quote?.mediaArts.orEmpty() else post.mediaArts
+        val art = arts.getOrNull(lb.index) ?: return
         val url = art.largeImageUrl ?: art.imageUrl ?: return
         viewModelScope.launch {
             showToast("正在保存原图到相册…")

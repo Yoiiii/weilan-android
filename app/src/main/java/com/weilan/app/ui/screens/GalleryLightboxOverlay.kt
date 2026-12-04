@@ -41,11 +41,12 @@ import com.weilan.app.ui.components.WeiboNetworkImage
 fun GalleryLightboxOverlay(
     post: WeiboPost,
     initialIndex: Int,
+    isQuoteMedia: Boolean = false,
     onIndexChanged: (Int) -> Unit,
     onSaveOriginal: () -> Unit,
     onClose: () -> Unit
 ) {
-    val arts = post.mediaArts
+    val arts = if (isQuoteMedia) post.quote?.mediaArts.orEmpty() else post.mediaArts
     if (arts.isEmpty()) return
     val pagerState = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, arts.lastIndex),

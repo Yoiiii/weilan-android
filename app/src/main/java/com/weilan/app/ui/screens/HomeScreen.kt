@@ -247,6 +247,7 @@ fun HomeScreen(
                             onPostClick = { viewModel.openDetail(post.id) },
                             onAvatarClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
                             onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
+                            onQuoteImageClick = { idx -> viewModel.openLightbox(post.id, idx, isQuoteMedia = true) },
                             onVideoClick = { viewModel.openVideo(post.id) },
                             onLikeClick = { viewModel.toggleLike(post.id) },
                             onRepostClick = { viewModel.repost(post.id) },

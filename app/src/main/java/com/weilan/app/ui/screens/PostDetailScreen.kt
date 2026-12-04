@@ -52,6 +52,7 @@ import com.weilan.app.data.WeiboPost
 import com.weilan.app.ui.CommentSort
 import com.weilan.app.ui.components.BentoMediaGrid
 import com.weilan.app.ui.components.GradientAvatar
+import com.weilan.app.ui.components.QuotePostBlock
 import com.weilan.app.ui.components.RichWeiboText
 import com.weilan.app.ui.components.UserBadgesRow
 import com.weilan.app.ui.theme.LocalWeilanColors
@@ -64,6 +65,7 @@ fun PostDetailScreen(
     onBack: () -> Unit,
     onAuthorClick: () -> Unit = {},
     onImageClick: (Int) -> Unit,
+    onQuoteImageClick: (Int) -> Unit = {},
     onCommentLike: (Long) -> Unit,
     onOpenSubComments: (Long) -> Unit,
     onSendComment: (String, String?) -> Unit,
@@ -166,6 +168,10 @@ fun PostDetailScreen(
                     if (post.mediaArts.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         BentoMediaGrid(mediaArts = post.mediaArts, onImageClick = onImageClick)
+                    }
+                    post.quote?.let { quote ->
+                        Spacer(Modifier.height(12.dp))
+                        QuotePostBlock(quote = quote, onImageClick = onQuoteImageClick)
                     }
                 }
                 HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
