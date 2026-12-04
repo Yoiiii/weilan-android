@@ -110,7 +110,10 @@ fun WeilanApp(viewModel: WeilanViewModel) {
         }
     }
 
-    // Predictive Back handling for overlays & sub-pages
+    // Predictive Back handling for overlays, sub-pages, search state & non-home tabs
+    val hasActiveDiscoverSearch = state.currentTab == MainTab.DISCOVER &&
+        (state.searchResults != null || state.isSearching || state.searchQuery.isNotBlank())
+
     BackHandler(
         enabled = state.loginScreenOpen ||
             state.composeOpen ||
@@ -123,7 +126,9 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             state.activeChatId != null ||
             state.activeUserProfile != null ||
             state.isLoadingUserProfile ||
-            state.activeProfileSubPage != null
+            state.activeProfileSubPage != null ||
+            hasActiveDiscoverSearch ||
+            state.currentTab != MainTab.HOME
     ) {
         when {
             state.loginScreenOpen -> viewModel.closeLoginScreen()
@@ -137,6 +142,8 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             state.activeChatId != null -> viewModel.closeChat()
             state.activeUserProfile != null || state.isLoadingUserProfile -> viewModel.closeUserProfile()
             state.activeProfileSubPage != null -> viewModel.closeProfileSubPage()
+            hasActiveDiscoverSearch -> viewModel.clearSearch()
+            state.currentTab != MainTab.HOME -> viewModel.selectTab(MainTab.HOME)
         }
     }
 

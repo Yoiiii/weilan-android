@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -26,8 +29,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,10 +41,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -50,13 +64,29 @@ import com.weilan.app.ui.WeilanViewModel
 import com.weilan.app.ui.components.WeiboPostCard
 import com.weilan.app.ui.theme.LocalWeilanColors
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DiscoverScreen(
     state: WeilanUiState,
     viewModel: WeilanViewModel
 ) {
     val colors = LocalWeilanColors.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var searchFocused by remember { mutableStateOf(false) }
+
+    fun submitSearch(query: String = state.searchQuery) {
+        if (query.isBlank()) return
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        viewModel.executeSearch(query)
+    }
+
+    LaunchedEffect(state.searchQuery, state.searchResults, state.isSearching) {
+        if (state.searchQuery.isEmpty() && state.searchResults == null && !state.isSearching && !searchFocused) {
+            keyboardController?.hide()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -73,65 +103,94 @@ fun DiscoverScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .height(42.dp)
-                    .clip(CircleShape)
-                    .background(colors.surface2)
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.Search, "搜索", tint = colors.textTertiary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = state.searchQuery,
-                    onValueChange = { viewModel.updateSearchQuery(it) },
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = colors.textPrimary,
-                        fontSize = 13.5.sp,
-                        lineHeight = 18.sp
-                    ),
-                    cursorBrush = SolidColor(colors.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { viewModel.executeSearch() }),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (state.searchQuery.isEmpty()) {
-                                Text(
-                                    text = "搜索微博、话题或关键词，回车直达…",
-                                    color = colors.textTertiary,
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            innerTextField()
-                        }
-                    }
-                )
-                if (state.searchQuery.isNotEmpty()) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "清除",
-                        tint = colors.textTertiary,
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(CircleShape)
+                        .background(colors.surface2)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Search, "搜索", tint = colors.textTertiary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    BasicTextField(
+                        value = state.searchQuery,
+                        onValueChange = { viewModel.updateSearchQuery(it) },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = colors.textPrimary,
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp
+                        ),
+                        cursorBrush = SolidColor(colors.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
                         modifier = Modifier
-                            .size(18.dp)
-                            .clickable { viewModel.updateSearchQuery("") }
+                            .weight(1f)
+                            .onFocusChanged { searchFocused = it.isFocused },
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (state.searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "搜索微博、话题或关键词，回车直达…",
+                                        color = colors.textTertiary,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
                     )
+                    if (state.searchQuery.isNotEmpty()) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "清除",
+                            tint = colors.textTertiary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .clickable { viewModel.clearSearch() }
+                        )
+                    }
+                }
+
+                if (state.searchQuery.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .height(42.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent)
+                            .clickable { submitSearch() }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "搜索",
+                            color = colors.accentOn,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
             HorizontalDivider(thickness = 0.7.dp, color = colors.border)
         }
 
-        // Search Results Mode vs Hot Search Mode
+        // Search Results Mode vs Search History + Hot Search Mode
         val searchResults = state.searchResults
-        if (searchResults != null) {
+        if (searchResults != null || state.isSearching) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 112.dp)
@@ -145,7 +204,11 @@ fun DiscoverScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (state.isSearching) "正在搜索「${state.searchQuery}」…" else "「${state.searchQuery}」相关微博 (${searchResults.size})",
+                            text = if (state.isSearching) {
+                                "正在搜索「${state.searchQuery}」…"
+                            } else {
+                                "「${state.searchQuery}」相关微博 (${searchResults?.size ?: 0})"
+                            },
                             color = colors.textSecondary,
                             fontSize = 12.sp
                         )
@@ -154,11 +217,30 @@ fun DiscoverScreen(
                             color = colors.accentText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable { viewModel.updateSearchQuery("") }
+                            modifier = Modifier.clickable {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                viewModel.clearSearch()
+                            }
                         )
                     }
                 }
-                if (searchResults.isEmpty() && !state.isSearching) {
+                if (state.isSearching && searchResults.isNullOrEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = colors.accent,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                } else if (searchResults.isNullOrEmpty()) {
                     item {
                         Box(
                             modifier = Modifier
@@ -199,6 +281,113 @@ fun DiscoverScreen(
                     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    // Search History Section (shown whenever history exists or search box is focused)
+                    if (state.searchHistory.isNotEmpty() || searchFocused) {
+                        item(key = "search-history") {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.History,
+                                                contentDescription = null,
+                                                tint = colors.accentText,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "搜索历史",
+                                                color = colors.textPrimary,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        if (state.searchHistory.isNotEmpty()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable { viewModel.clearSearchHistory() }
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.DeleteOutline,
+                                                    contentDescription = "清空搜索历史",
+                                                    tint = colors.textTertiary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = "清空",
+                                                    color = colors.textTertiary,
+                                                    fontSize = 11.5.sp
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (state.searchHistory.isEmpty()) {
+                                        Text(
+                                            text = "暂无搜索历史，输入关键词或点击下方热搜即可记录",
+                                            color = colors.textTertiary,
+                                            fontSize = 12.sp
+                                        )
+                                    } else {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            state.searchHistory.forEach { keyword ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(colors.surface2)
+                                                        .clickable { submitSearch(keyword) }
+                                                        .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Text(
+                                                        text = keyword,
+                                                        color = colors.textPrimary,
+                                                        fontSize = 12.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.widthIn(max = 200.dp)
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = "删除此条历史",
+                                                        tint = colors.textTertiary,
+                                                        modifier = Modifier
+                                                            .size(14.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable { viewModel.removeSearchHistoryItem(keyword) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     item {
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -262,7 +451,7 @@ fun DiscoverScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { viewModel.executeSearch(item.title) }
+                                            .clickable { submitSearch(item.title) }
                                             .padding(vertical = 6.dp)
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {

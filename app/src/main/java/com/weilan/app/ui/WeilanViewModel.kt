@@ -66,6 +66,7 @@ data class WeilanUiState(
     val hotBoardTabs: List<HotBoardTab> = DEFAULT_WEIBO_HOT_TABS,
     val activeHotBoard: HotBoardTab = DEFAULT_WEIBO_HOT_TABS.first(),
     val searchQuery: String = "",
+    val searchHistory: List<String> = emptyList(),
     val searchResults: List<WeiboPost>? = null,
     val isSearching: Boolean = false,
     val inboxFilter: String = "全部",
@@ -152,6 +153,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     prefs = stored.prefs,
                     wifiOriginalImage = stored.wifiOriginalImage,
                     blockedKeywords = stored.blockedKeywords,
+                    searchHistory = stored.searchHistory,
                     session = stored.session
                 )
             }
@@ -454,14 +456,32 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun clearSearch() {
+        _uiState.update {
+            it.copy(
+                searchQuery = "",
+                searchResults = null,
+                isSearching = false
+            )
+        }
+    }
+
     fun executeSearch(query: String = _uiState.value.searchQuery) {
         val q = query.trim()
         if (q.isEmpty()) {
             _uiState.update { it.copy(searchResults = null) }
             return
         }
+        val updatedHistory = (listOf(q) + _uiState.value.searchHistory.filterNot { it == q }).take(15)
         viewModelScope.launch {
-            _uiState.update { it.copy(searchQuery = q, isSearching = true) }
+            _uiState.update {
+                it.copy(
+                    searchQuery = q,
+                    searchHistory = updatedHistory,
+                    isSearching = true
+                )
+            }
+            launch { prefsRepo.saveSearchHistory(updatedHistory) }
             val res = api.searchStatuses(_uiState.value.session.cookie, q)
             res.onSuccess { list ->
                 _uiState.update { it.copy(searchResults = list, isSearching = false) }
@@ -469,6 +489,18 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { it.copy(isSearching = false, toastMessage = err.message ?: "搜索失败") }
             }
         }
+    }
+
+    fun removeSearchHistoryItem(keyword: String) {
+        val updated = _uiState.value.searchHistory.filterNot { it == keyword }
+        _uiState.update { it.copy(searchHistory = updated) }
+        viewModelScope.launch { prefsRepo.saveSearchHistory(updated) }
+    }
+
+    fun clearSearchHistory() {
+        if (_uiState.value.searchHistory.isEmpty()) return
+        _uiState.update { it.copy(searchHistory = emptyList(), toastMessage = "已清空搜索历史") }
+        viewModelScope.launch { prefsRepo.saveSearchHistory(emptyList()) }
     }
 
     // --- Post Interactions ---

@@ -14,6 +14,8 @@ import com.weilan.app.ui.theme.WeilanAccent
 import com.weilan.app.ui.theme.WeilanPrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.weilanDataStore: DataStore<Preferences> by preferencesDataStore(name = "weilan_prefs")
 
@@ -36,6 +38,7 @@ data class StoredAppSettings(
     val prefs: WeilanPrefs = WeilanPrefs(),
     val wifiOriginalImage: Boolean = true,
     val blockedKeywords: Set<String> = setOf("广告", "推广", "抽奖"),
+    val searchHistory: List<String> = emptyList(),
     val session: StoredSession = StoredSession()
 )
 
@@ -47,6 +50,7 @@ class PreferencesRepository(private val context: Context) {
         val FONT_SCALE = stringPreferencesKey("font_scale")
         val WIFI_ORIGINAL = booleanPreferencesKey("wifi_original")
         val BLOCKED_KEYWORDS = stringSetPreferencesKey("blocked_keywords")
+        val SEARCH_HISTORY = stringPreferencesKey("search_history")
         val COOKIE = stringPreferencesKey("weibo_cookie")
         val XSRF = stringPreferencesKey("weibo_xsrf")
         val UID = stringPreferencesKey("weibo_uid")
@@ -67,6 +71,10 @@ class PreferencesRepository(private val context: Context) {
         val scale = runCatching { FontScalePreset.valueOf(p[Keys.FONT_SCALE] ?: FontScalePreset.STANDARD.name) }
             .getOrDefault(FontScalePreset.STANDARD)
 
+        val history = p[Keys.SEARCH_HISTORY]?.let { raw ->
+            runCatching { Json.decodeFromString<List<String>>(raw) }.getOrNull()
+        } ?: emptyList()
+
         StoredAppSettings(
             prefs = WeilanPrefs(
                 isDark = p[Keys.IS_DARK] ?: true,
@@ -76,6 +84,7 @@ class PreferencesRepository(private val context: Context) {
             ),
             wifiOriginalImage = p[Keys.WIFI_ORIGINAL] ?: true,
             blockedKeywords = p[Keys.BLOCKED_KEYWORDS] ?: setOf("广告", "推广", "抽奖"),
+            searchHistory = history,
             session = StoredSession(
                 cookie = p[Keys.COOKIE] ?: "",
                 xsrfToken = p[Keys.XSRF] ?: "",
@@ -113,6 +122,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun updateBlockedKeywords(keywords: Set<String>) {
         context.weilanDataStore.edit { it[Keys.BLOCKED_KEYWORDS] = keywords }
+    }
+
+    suspend fun saveSearchHistory(history: List<String>) {
+        context.weilanDataStore.edit { it[Keys.SEARCH_HISTORY] = Json.encodeToString(history) }
     }
 
     suspend fun saveSession(session: StoredSession) {
