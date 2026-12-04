@@ -1,0 +1,514 @@
+package com.weilan.app.ui.screens
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
+import android.widget.VideoView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.weilan.app.data.WeiboPost
+import com.weilan.app.ui.components.GradientAvatar
+import kotlinx.coroutines.delay
+
+@Composable
+fun VideoPlayerOverlay(
+    post: WeiboPost,
+    onClose: () -> Unit,
+    onLikeClick: () -> Unit,
+    onCommentClick: () -> Unit
+) {
+    val video = post.videoMeta ?: return
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    var playing by remember { mutableStateOf(true) }
+    var muted by remember { mutableStateOf(false) }
+    val speeds = listOf(1.0f, 1.5f, 2.0f)
+    var speedIdx by remember { mutableIntStateOf(0) }
+
+    var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+    var mediaPlayerRef by remember { mutableStateOf<MediaPlayer?>(null) }
+    var durationMs by remember { mutableIntStateOf(0) }
+    var positionMs by remember { mutableIntStateOf(0) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+
+    var seekFeedback by remember { mutableStateOf<String?>(null) }
+    var seekFeedbackIsRight by remember { mutableStateOf(true) }
+
+    // Restore default orientation when leaving video player
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LaunchedEffect(seekFeedback) {
+        if (seekFeedback != null) {
+            delay(750)
+            seekFeedback = null
+        }
+    }
+
+    LaunchedEffect(videoViewRef, playing, isDragging) {
+        while (true) {
+            val vv = videoViewRef
+            if (vv != null && !isDragging) {
+                val dur = vv.duration
+                if (dur > 0) durationMs = dur
+                val cur = vv.currentPosition
+                if (cur >= 0) positionMs = cur
+            }
+            delay(250)
+        }
+    }
+
+    LaunchedEffect(muted, speedIdx, mediaPlayerRef) {
+        val mp = mediaPlayerRef ?: return@LaunchedEffect
+        runCatching {
+            val vol = if (muted) 0f else 1f
+            mp.setVolume(vol, vol)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                mp.playbackParams = mp.playbackParams.setSpeed(speeds[speedIdx])
+            }
+        }
+    }
+
+    fun seekBy(deltaMs: Int) {
+        val vv = videoViewRef ?: return
+        val dur = if (durationMs > 0) durationMs else vv.duration
+        if (dur <= 0) return
+        val target = (vv.currentPosition + deltaMs).coerceIn(0, dur)
+        vv.seekTo(target)
+        positionMs = target
+        seekFeedbackIsRight = deltaMs > 0
+        seekFeedback = if (deltaMs > 0) "+10s" else "-10s"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        if (!video.streamUrl.isNullOrBlank()) {
+            AndroidView(
+                modifier = if (isLandscape) {
+                    Modifier.fillMaxHeight().align(Alignment.Center)
+                } else {
+                    Modifier.fillMaxWidth().align(Alignment.Center)
+                },
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        videoViewRef = this
+                        setVideoURI(
+                            Uri.parse(video.streamUrl),
+                            mapOf("Referer" to "https://m.weibo.cn/")
+                        )
+                        setOnPreparedListener { mp ->
+                            mediaPlayerRef = mp
+                            mp.isLooping = true
+                            durationMs = mp.duration.coerceAtLeast(0)
+                            mp.start()
+                        }
+                    }
+                },
+                update = { vv ->
+                    videoViewRef = vv
+                    if (playing && !vv.isPlaying) vv.start()
+                    else if (!playing && vv.isPlaying) vv.pause()
+                }
+            )
+        }
+
+        // Gesture Layer: Single tap play/pause, Left/Right double tap -10s/+10s
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { playing = !playing },
+                        onDoubleTap = { offset ->
+                            if (offset.x < size.width / 2f) seekBy(-10_000) else seekBy(10_000)
+                        }
+                    )
+                }
+        )
+
+        if (!playing) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x88000000))
+                    .border(1.dp, Color(0x44FFFFFF), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.PlayArrow, "继续播放", tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+        }
+
+        AnimatedVisibility(
+            visible = seekFeedback != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(if (seekFeedbackIsRight) Alignment.CenterEnd else Alignment.CenterStart)
+                .padding(horizontal = 36.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0x99000000))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = if (seekFeedbackIsRight) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(seekFeedback.orEmpty(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        // Top Bar Controls
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent)))
+                .statusBarsPadding()
+                .padding(horizontal = if (isLandscape) 24.dp else 16.dp, vertical = if (isLandscape) 8.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x55000000))
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x55000000))
+                        .clickable {
+                            activity?.requestedOrientation = if (isLandscape) {
+                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.ScreenRotation, "切换横竖屏", tint = Color.White, modifier = Modifier.size(17.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0x55000000))
+                        .clickable { speedIdx = (speedIdx + 1) % speeds.size }
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                ) {
+                    Text("${speeds[speedIdx]}x", color = Color.White, fontSize = 12.sp)
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0x55000000))
+                        .clickable { muted = !muted }
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                ) {
+                    Text(if (muted) "已静音" else "声音开", color = Color.White, fontSize = 12.sp)
+                }
+            }
+        }
+
+        // Bottom Controls (works identically & cleanly in both Portrait and Landscape!)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                .navigationBarsPadding()
+                .padding(
+                    horizontal = if (isLandscape) 24.dp else 16.dp,
+                    vertical = if (isLandscape) 8.dp else 12.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        GradientAvatar(
+                            char = post.avatarChar,
+                            startColor = post.avatarStart,
+                            endColor = post.avatarEnd,
+                            size = if (isLandscape) 26.dp else 30.dp,
+                            avatarUrl = post.avatarUrl
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = post.author,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = video.title,
+                        color = Color(0xEEFFFFFF),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = if (isLandscape) 1 else 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                // Like & Comment buttons aligned cleanly with title right above the slim progress bar
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x66000000))
+                            .clickable(onClick = onLikeClick),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = if (post.liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "赞",
+                                tint = if (post.liked) Color(0xFFFB7185) else Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text("${post.likes}", color = Color.White, fontSize = 8.5.sp)
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x66000000))
+                            .clickable(onClick = onCommentClick),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Outlined.ChatBubbleOutline, "评论", tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text("${post.commentsCount}", color = Color.White, fontSize = 8.5.sp)
+                        }
+                    }
+                }
+            }
+
+            // Custom Slim Progress Bar + Draggable Expanding Dot
+            val safeDuration = durationMs.coerceAtLeast(1)
+            val progress = if (isDragging) dragFraction else (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+            val displayMs = if (isDragging) (dragFraction * durationMs).toInt() else positionMs
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(formatMs(displayMs), color = Color(0xCCFFFFFF), fontSize = 10.5.sp)
+                SlimVideoProgressBar(
+                    progress = progress,
+                    isDragging = isDragging,
+                    onDragStart = { frac ->
+                        isDragging = true
+                        dragFraction = frac
+                    },
+                    onDrag = { frac ->
+                        dragFraction = frac
+                    },
+                    onDragEnd = { frac ->
+                        val target = (frac * durationMs).toInt().coerceIn(0, durationMs)
+                        videoViewRef?.seekTo(target)
+                        positionMs = target
+                        isDragging = false
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    if (durationMs > 0) formatMs(durationMs) else video.duration,
+                    color = Color(0xCCFFFFFF),
+                    fontSize = 10.5.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlimVideoProgressBar(
+    progress: Float,
+    isDragging: Boolean,
+    onDragStart: (Float) -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val trackHeight by animateDpAsState(if (isDragging) 4.5.dp else 2.5.dp, label = "trackHeight")
+    val thumbRadius by animateDpAsState(if (isDragging) 7.dp else 4.dp, label = "thumbRadius")
+
+    Box(
+        modifier = modifier
+            .height(26.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onDragEnd(frac)
+                }
+            }
+            .pointerInput(Unit) {
+                var latestFrac = progress
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        latestFrac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onDragStart(latestFrac)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        latestFrac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onDrag(latestFrac)
+                    },
+                    onDragEnd = { onDragEnd(latestFrac) },
+                    onDragCancel = { onDragEnd(latestFrac) }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(26.dp)) {
+            val cy = size.height / 2f
+            val trackH = trackHeight.toPx()
+            val radius = trackH / 2f
+            val activeW = (size.width * progress.coerceIn(0f, 1f))
+
+            // Inactive slim track
+            drawRoundRect(
+                color = Color(0x45FFFFFF),
+                topLeft = Offset(0f, cy - radius),
+                size = Size(size.width, trackH),
+                cornerRadius = CornerRadius(radius, radius)
+            )
+            // Active slim track
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(0f, cy - radius),
+                size = Size(activeW, trackH),
+                cornerRadius = CornerRadius(radius, radius)
+            )
+            // Expanding glow halo when dragging
+            if (isDragging) {
+                drawCircle(
+                    color = Color(0x40FFFFFF),
+                    radius = (thumbRadius + 4.dp).toPx(),
+                    center = Offset(activeW, cy)
+                )
+            }
+            // Crisp white thumb dot
+            drawCircle(
+                color = Color.White,
+                radius = thumbRadius.toPx(),
+                center = Offset(activeW, cy)
+            )
+        }
+    }
+}
+
+private fun formatMs(ms: Int): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "%02d:%02d".format(min, sec)
+}

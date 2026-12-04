@@ -1,0 +1,895 @@
+package com.weilan.app.ui
+
+import android.app.Application
+import android.net.Uri
+import android.webkit.CookieManager
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.weilan.app.data.ChatMessage
+import com.weilan.app.data.ChatThread
+import com.weilan.app.data.HotSearchItem
+import com.weilan.app.data.ImageSaver
+import com.weilan.app.data.InboxNotification
+import com.weilan.app.data.PostComment
+import com.weilan.app.data.PreferencesRepository
+import com.weilan.app.data.StoredSession
+import com.weilan.app.data.SubComment
+import com.weilan.app.data.WeiboApiClient
+import com.weilan.app.data.WeiboPost
+import com.weilan.app.data.WeiboUserDetail
+import com.weilan.app.data.WeiboUserItem
+import com.weilan.app.ui.theme.FeedLayoutStyle
+import com.weilan.app.ui.theme.FontScalePreset
+import com.weilan.app.ui.theme.WeilanAccent
+import com.weilan.app.ui.theme.WeilanPrefs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class MainTab { HOME, DISCOVER, INBOX, PROFILE }
+enum class FeedSegment(val label: String) { FOLLOWING("关注"), LISTS("分组"), CURATED("精选") }
+enum class FeedFilter(val label: String, val desc: String) {
+    ALL("全部微博", "按时间线最新"),
+    ORIGINAL("仅看原创", "过滤转发内容"),
+    IMAGE("仅看图片", "摄影与图集"),
+    VIDEO("仅看视频", "只看视频微博")
+}
+
+enum class CommentSort(val label: String) { HOT("按热度"), TIME("按时间") }
+enum class ProfileSubPage(val title: String) { FOLLOWING("我的关注"), FOLLOWERS("我的粉丝"), MY_POSTS("我的微博") }
+enum class HotBoard(val label: String, val filterType: String) {
+    REALTIME("热搜榜", "realtimehot"),
+    ENTERTAINMENT("文娱榜", "entertainment"),
+    NEWS("要闻榜", "news"),
+    SOCIAL("社会榜", "socialevent")
+}
+
+data class LightboxState(val postId: Long, val index: Int)
+data class StandaloneImageState(val url: String, val title: String, val subtitle: String)
+data class LiveRoomState(val title: String, val url: String)
+
+data class WeilanUiState(
+    val prefs: WeilanPrefs = WeilanPrefs(),
+    val wifiOriginalImage: Boolean = true,
+    val blockedKeywords: Set<String> = setOf("广告", "推广", "抽奖"),
+    val session: StoredSession = StoredSession(),
+    val currentTab: MainTab = MainTab.HOME,
+    val homeScrollToTopSignal: Int = 0,
+    val feedSegment: FeedSegment = FeedSegment.FOLLOWING,
+    val feedFilter: FeedFilter = FeedFilter.ALL,
+    val discoverBoard: HotBoard = HotBoard.REALTIME,
+    val searchQuery: String = "",
+    val searchResults: List<WeiboPost>? = null,
+    val isSearching: Boolean = false,
+    val inboxFilter: String = "全部",
+    val posts: List<WeiboPost> = emptyList(),
+    val nextMaxId: String? = null,
+    val isRefreshingFeed: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val isRefreshingHot: Boolean = false,
+    val isRefreshingInbox: Boolean = false,
+    val hotList: List<HotSearchItem> = emptyList(),
+    val notifications: List<InboxNotification> = emptyList(),
+    val chats: List<ChatThread> = emptyList(),
+    val activeProfileSubPage: ProfileSubPage? = null,
+    val isLoadingProfileSubPage: Boolean = false,
+    val profileUsers: List<WeiboUserItem> = emptyList(),
+    val myPosts: List<WeiboPost> = emptyList(),
+    val activeUserProfile: WeiboUserDetail? = null,
+    val activeUserPosts: List<WeiboPost> = emptyList(),
+    val isLoadingUserProfile: Boolean = false,
+    val activeDetailPostId: Long? = null,
+    val isLoadingComments: Boolean = false,
+    val commentSort: CommentSort = CommentSort.HOT,
+    val activeSubComment: Pair<Long, Long>? = null,
+    val lightbox: LightboxState? = null,
+    val standaloneImage: StandaloneImageState? = null,
+    val activeLiveRoom: LiveRoomState? = null,
+    val activeVideoPostId: Long? = null,
+    val activeChatId: String? = null,
+    val activeMenuPostId: Long? = null,
+    val composeOpen: Boolean = false,
+    val isPublishing: Boolean = false,
+    val loginScreenOpen: Boolean = false,
+    val toastMessage: String? = null
+) {
+    val isLoggedIn: Boolean get() = session.isLoggedIn
+
+    val hasUnreadInbox: Boolean
+        get() = notifications.any { it.unread } || chats.any { it.unread > 0 }
+
+    fun findPostById(id: Long): WeiboPost? {
+        return posts.find { it.id == id }
+            ?: searchResults?.find { it.id == id }
+            ?: myPosts.find { it.id == id }
+            ?: activeUserPosts.find { it.id == id }
+    }
+
+    val filteredPosts: List<WeiboPost>
+        get() {
+            var list = posts
+            if (blockedKeywords.isNotEmpty()) {
+                list = list.filter { post ->
+                    blockedKeywords.none { kw ->
+                        kw.isNotBlank() && (post.text.contains(kw, ignoreCase = true) ||
+                            post.author.contains(kw, ignoreCase = true))
+                    }
+                }
+            }
+            list = when (feedSegment) {
+                FeedSegment.FOLLOWING -> list
+                FeedSegment.LISTS -> list.take((list.size / 2).coerceAtLeast(1))
+                FeedSegment.CURATED -> list.sortedByDescending { it.likes }
+            }
+            return when (feedFilter) {
+                FeedFilter.ALL -> list
+                FeedFilter.ORIGINAL -> list.filter { it.quote == null }
+                FeedFilter.IMAGE -> list.filter { it.mediaArts.isNotEmpty() }
+                FeedFilter.VIDEO -> list.filter { it.videoMeta != null }
+            }
+        }
+}
+
+class WeilanViewModel(application: Application) : AndroidViewModel(application) {
+    private val prefsRepo = PreferencesRepository(application.applicationContext)
+    private val api = WeiboApiClient()
+
+    private val _uiState = MutableStateFlow(WeilanUiState())
+    val uiState: StateFlow<WeilanUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val stored = prefsRepo.settingsFlow.first()
+            _uiState.update {
+                it.copy(
+                    prefs = stored.prefs,
+                    wifiOriginalImage = stored.wifiOriginalImage,
+                    blockedKeywords = stored.blockedKeywords,
+                    session = stored.session
+                )
+            }
+            refreshHotSearch(silent = true)
+            if (stored.session.isLoggedIn) {
+                refreshTimeline()
+                refreshInbox(silent = true)
+                if (stored.session.coverUrl.isBlank()) {
+                    api.fetchSessionProfile(stored.session.cookie).onSuccess { refreshed ->
+                        prefsRepo.saveSession(refreshed)
+                        _uiState.update { it.copy(session = refreshed) }
+                    }
+                }
+            }
+        }
+    }
+
+    // --- Navigation & Filters ---
+    fun selectTab(tab: MainTab) {
+        val current = _uiState.value
+        if (tab == MainTab.HOME && current.currentTab == MainTab.HOME && current.activeDetailPostId == null) {
+            _uiState.update { it.copy(homeScrollToTopSignal = it.homeScrollToTopSignal + 1) }
+            refreshTimeline()
+            return
+        }
+        _uiState.update {
+            it.copy(
+                currentTab = tab,
+                activeDetailPostId = null,
+                activeChatId = null,
+                activeProfileSubPage = null
+            )
+        }
+        if (tab == MainTab.INBOX && current.isLoggedIn && current.notifications.isEmpty() && current.chats.isEmpty()) {
+            refreshInbox(silent = true)
+        }
+    }
+
+    fun selectFeedSegment(seg: FeedSegment) = _uiState.update { it.copy(feedSegment = seg) }
+
+    fun selectFeedFilter(filter: FeedFilter) = _uiState.update {
+        it.copy(feedFilter = filter, toastMessage = "已切换：${filter.label}")
+    }
+
+    fun selectDiscoverBoard(board: HotBoard) {
+        if (_uiState.value.discoverBoard == board && _uiState.value.hotList.isNotEmpty()) return
+        _uiState.update { it.copy(discoverBoard = board) }
+        refreshHotSearch(silent = false)
+    }
+
+    fun selectInboxFilter(filter: String) = _uiState.update { it.copy(inboxFilter = filter) }
+
+    // --- Persistent Theme & Reading Preferences ---
+    fun setDarkTheme(isDark: Boolean) {
+        _uiState.update { it.copy(prefs = it.prefs.copy(isDark = isDark)) }
+        viewModelScope.launch { prefsRepo.setDarkTheme(isDark) }
+    }
+
+    fun setAccent(accent: WeilanAccent) {
+        _uiState.update { it.copy(prefs = it.prefs.copy(accent = accent)) }
+        viewModelScope.launch { prefsRepo.setAccent(accent) }
+    }
+
+    fun setLayoutStyle(style: FeedLayoutStyle) {
+        _uiState.update { it.copy(prefs = it.prefs.copy(layoutStyle = style)) }
+        viewModelScope.launch { prefsRepo.setLayoutStyle(style) }
+    }
+
+    fun setFontScale(scale: FontScalePreset) {
+        _uiState.update { it.copy(prefs = it.prefs.copy(fontScale = scale)) }
+        viewModelScope.launch { prefsRepo.setFontScale(scale) }
+    }
+
+    fun setWifiOriginalImage(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                wifiOriginalImage = enabled,
+                toastMessage = if (enabled) "已开启 Wi-Fi 自动原图" else "已切换为省流标清加载"
+            )
+        }
+        viewModelScope.launch { prefsRepo.setWifiOriginalImage(enabled) }
+    }
+
+    fun addBlockedKeyword(keyword: String) {
+        val kw = keyword.trim()
+        if (kw.isEmpty()) return
+        val updated = _uiState.value.blockedKeywords + kw
+        _uiState.update { it.copy(blockedKeywords = updated, toastMessage = "已屏蔽关键词「$kw」") }
+        viewModelScope.launch { prefsRepo.updateBlockedKeywords(updated) }
+    }
+
+    fun removeBlockedKeyword(keyword: String) {
+        val updated = _uiState.value.blockedKeywords - keyword
+        _uiState.update { it.copy(blockedKeywords = updated) }
+        viewModelScope.launch { prefsRepo.updateBlockedKeywords(updated) }
+    }
+
+    // --- Weibo Account Login & Logout ---
+    fun openLoginScreen() = _uiState.update { it.copy(loginScreenOpen = true) }
+    fun closeLoginScreen() = _uiState.update { it.copy(loginScreenOpen = false) }
+
+    fun onLoginCookieCaptured(cookie: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(loginScreenOpen = false, toastMessage = "正在同步微博账号信息…") }
+            val result = api.fetchSessionProfile(cookie)
+            result.onSuccess { session ->
+                prefsRepo.saveSession(session)
+                _uiState.update {
+                    it.copy(
+                        session = session,
+                        toastMessage = "欢迎回来，${session.screenName}"
+                    )
+                }
+                refreshTimeline()
+                refreshHotSearch(silent = true)
+                refreshInbox(silent = true)
+            }.onFailure { err ->
+                _uiState.update { it.copy(toastMessage = err.message ?: "登录同步失败，请重试") }
+            }
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            runCatching {
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+            }
+            prefsRepo.clearSession()
+            _uiState.update {
+                it.copy(
+                    session = StoredSession(),
+                    posts = emptyList(),
+                    notifications = emptyList(),
+                    chats = emptyList(),
+                    profileUsers = emptyList(),
+                    myPosts = emptyList(),
+                    activeProfileSubPage = null,
+                    nextMaxId = null,
+                    toastMessage = "已退出登录"
+                )
+            }
+        }
+    }
+
+    // --- Real Timeline, Hot Search & Search ---
+    fun refreshTimeline() {
+        val session = _uiState.value.session
+        if (!session.isLoggedIn) {
+            _uiState.update { it.copy(isRefreshingFeed = false, toastMessage = "请先登录微博账号") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingFeed = true) }
+            val res = api.fetchFriendsTimeline(session.cookie, session.xsrfToken)
+            res.onSuccess { data ->
+                _uiState.update {
+                    it.copy(
+                        posts = data.posts,
+                        nextMaxId = data.nextMaxId,
+                        isRefreshingFeed = false,
+                        toastMessage = "已更新 ${data.posts.size} 条最新微博"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isRefreshingFeed = false, toastMessage = err.message ?: "刷新失败")
+                }
+            }
+        }
+    }
+
+    fun loadMoreTimeline() {
+        val state = _uiState.value
+        val maxId = state.nextMaxId
+        if (!state.isLoggedIn || maxId.isNullOrBlank() || state.isLoadingMore) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMore = true) }
+            val res = api.fetchFriendsTimeline(state.session.cookie, state.session.xsrfToken, maxId)
+            res.onSuccess { data ->
+                val existingIds = state.posts.map { it.id }.toSet()
+                val appended = data.posts.filterNot { it.id in existingIds }
+                _uiState.update {
+                    it.copy(
+                        posts = it.posts + appended,
+                        nextMaxId = data.nextMaxId,
+                        isLoadingMore = false
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isLoadingMore = false, toastMessage = err.message ?: "加载更多失败") }
+            }
+        }
+    }
+
+    fun refreshHotSearch(silent: Boolean = false) {
+        viewModelScope.launch {
+            if (!silent) _uiState.update { it.copy(isRefreshingHot = true) }
+            val board = _uiState.value.discoverBoard
+            val res = api.fetchHotSearch(_uiState.value.session.cookie, board.filterType)
+            res.onSuccess { list ->
+                _uiState.update {
+                    it.copy(
+                        hotList = list,
+                        isRefreshingHot = false,
+                        toastMessage = if (silent) it.toastMessage else "${board.label}已更新"
+                    )
+                }
+            }.onFailure {
+                _uiState.update {
+                    it.copy(
+                        isRefreshingHot = false,
+                        toastMessage = if (silent) it.toastMessage else "${board.label}刷新失败"
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshInbox(silent: Boolean = false) {
+        val session = _uiState.value.session
+        if (!session.isLoggedIn) {
+            _uiState.update { it.copy(isRefreshingInbox = false) }
+            return
+        }
+        viewModelScope.launch {
+            if (!silent) _uiState.update { it.copy(isRefreshingInbox = true) }
+            val notifsRes = api.fetchInboxNotifications(session.cookie, session.xsrfToken)
+            val chatsRes = api.fetchDirectMessageThreads(session.cookie, session.xsrfToken)
+            _uiState.update {
+                it.copy(
+                    notifications = notifsRes.getOrDefault(it.notifications),
+                    chats = chatsRes.getOrDefault(it.chats),
+                    isRefreshingInbox = false,
+                    toastMessage = if (silent) it.toastMessage else "消息与私信已刷新"
+                )
+            }
+        }
+    }
+
+    // --- Profile Sub-Pages (Following / Followers / My Posts) ---
+    fun openProfileSubPage(page: ProfileSubPage) {
+        val session = _uiState.value.session
+        if (!session.isLoggedIn) {
+            openLoginScreen()
+            return
+        }
+        _uiState.update {
+            it.copy(
+                activeProfileSubPage = page,
+                isLoadingProfileSubPage = true,
+                profileUsers = emptyList(),
+                myPosts = emptyList()
+            )
+        }
+        viewModelScope.launch {
+            when (page) {
+                ProfileSubPage.FOLLOWING -> {
+                    val res = api.fetchFollowUsers(session.cookie, session.xsrfToken, session.uid, isFollowers = false)
+                    _uiState.update {
+                        it.copy(
+                            profileUsers = res.getOrDefault(emptyList()),
+                            isLoadingProfileSubPage = false,
+                            toastMessage = res.exceptionOrNull()?.message
+                        )
+                    }
+                }
+                ProfileSubPage.FOLLOWERS -> {
+                    val res = api.fetchFollowUsers(session.cookie, session.xsrfToken, session.uid, isFollowers = true)
+                    _uiState.update {
+                        it.copy(
+                            profileUsers = res.getOrDefault(emptyList()),
+                            isLoadingProfileSubPage = false,
+                            toastMessage = res.exceptionOrNull()?.message
+                        )
+                    }
+                }
+                ProfileSubPage.MY_POSTS -> {
+                    val res = api.fetchUserStatuses(session.cookie, session.xsrfToken, session.uid)
+                    _uiState.update {
+                        it.copy(
+                            myPosts = res.getOrDefault(emptyList()),
+                            isLoadingProfileSubPage = false,
+                            toastMessage = res.exceptionOrNull()?.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeProfileSubPage() = _uiState.update { it.copy(activeProfileSubPage = null) }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update {
+            it.copy(
+                searchQuery = query,
+                searchResults = if (query.isBlank()) null else it.searchResults
+            )
+        }
+    }
+
+    fun executeSearch(query: String = _uiState.value.searchQuery) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            _uiState.update { it.copy(searchResults = null) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(searchQuery = q, isSearching = true) }
+            val res = api.searchStatuses(_uiState.value.session.cookie, q)
+            res.onSuccess { list ->
+                _uiState.update { it.copy(searchResults = list, isSearching = false) }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isSearching = false, toastMessage = err.message ?: "搜索失败") }
+            }
+        }
+    }
+
+    // --- Post Interactions ---
+    private fun updatePostAcrossLists(postId: Long, transform: (WeiboPost) -> WeiboPost) {
+        _uiState.update { s ->
+            s.copy(
+                posts = s.posts.map { if (it.id == postId) transform(it) else it },
+                searchResults = s.searchResults?.map { if (it.id == postId) transform(it) else it },
+                myPosts = s.myPosts.map { if (it.id == postId) transform(it) else it },
+                activeUserPosts = s.activeUserPosts.map { if (it.id == postId) transform(it) else it }
+            )
+        }
+    }
+
+    fun toggleLike(postId: Long) = updatePostAcrossLists(postId) { p ->
+        p.copy(liked = !p.liked, likes = if (p.liked) p.likes - 1 else p.likes + 1)
+    }
+
+    fun repost(postId: Long) {
+        updatePostAcrossLists(postId) { p -> p.copy(reposts = p.reposts + 1) }
+        showToast("已快转到主页")
+    }
+
+    fun toggleBookmark(postId: Long) {
+        var saved = false
+        updatePostAcrossLists(postId) { p ->
+            saved = !p.bookmarked
+            p.copy(bookmarked = saved)
+        }
+        showToast(if (saved) "已加入收藏夹" else "已取消收藏")
+    }
+
+    // --- Detail, Comments & Sub-Comments ---
+    fun openDetail(postId: Long) {
+        _uiState.update { it.copy(activeDetailPostId = postId) }
+        val state = _uiState.value
+        val post = state.findPostById(postId)
+        if (post != null && state.isLoggedIn && post.comments.isEmpty()) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isLoadingComments = true) }
+                val res = api.fetchComments(state.session.cookie, state.session.xsrfToken, post.rawMid)
+                res.onSuccess { fetched ->
+                    _uiState.update { it.copy(isLoadingComments = false) }
+                    updatePostAcrossLists(postId) { p -> p.copy(comments = fetched) }
+                }.onFailure {
+                    _uiState.update { it.copy(isLoadingComments = false) }
+                }
+            }
+        }
+    }
+
+    fun closeDetail() = _uiState.update { it.copy(activeDetailPostId = null, activeSubComment = null) }
+    fun setCommentSort(sort: CommentSort) = _uiState.update { it.copy(commentSort = sort) }
+
+    fun toggleCommentLike(postId: Long, commentId: Long) = updatePostAcrossLists(postId) { p ->
+        p.copy(
+            comments = p.comments.map { c ->
+                if (c.id == commentId) c.copy(liked = !c.liked, likes = if (c.liked) c.likes - 1 else c.likes + 1) else c
+            }
+        )
+    }
+
+    fun addComment(postId: Long, text: String, replyToAuthor: String? = null) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val state = _uiState.value
+        val post = state.findPostById(postId)
+        if (!state.isLoggedIn) {
+            openLoginScreen()
+            return
+        }
+        if (post != null) {
+            viewModelScope.launch {
+                val content = if (replyToAuthor != null) "回复@$replyToAuthor:$trimmed" else trimmed
+                val res = api.createComment(state.session.cookie, state.session.xsrfToken, post.rawMid, content)
+                res.onFailure { err ->
+                    _uiState.update { it.copy(toastMessage = err.message ?: "评论同步失败") }
+                }
+            }
+        }
+        val myName = state.session.screenName.ifBlank { "我" }
+        updatePostAcrossLists(postId) { p ->
+            val updatedComments = if (replyToAuthor != null) {
+                p.comments.map { c ->
+                    if (c.author == replyToAuthor) {
+                        c.copy(
+                            replies = c.replies + SubComment(
+                                id = System.currentTimeMillis(),
+                                author = myName,
+                                isAuthor = false,
+                                replyTo = replyToAuthor,
+                                time = "刚刚",
+                                text = trimmed
+                            )
+                        )
+                    } else c
+                }
+            } else {
+                listOf(
+                    PostComment(
+                        id = System.currentTimeMillis(),
+                        author = myName,
+                        avatarChar = myName.firstOrNull()?.toString() ?: "我",
+                        avatarStart = Color(0xFF6366F1),
+                        avatarEnd = Color(0xFFEC4899),
+                        avatarUrl = state.session.avatarUrl.ifBlank { null },
+                        time = "刚刚",
+                        ipLocation = "本地",
+                        text = trimmed,
+                        likes = 0
+                    )
+                ) + p.comments
+            }
+            p.copy(comments = updatedComments, commentsCount = p.commentsCount + 1)
+        }
+        showToast("评论已发布")
+    }
+
+    fun openSubCommentSheet(postId: Long, commentId: Long) = _uiState.update {
+        it.copy(activeSubComment = postId to commentId)
+    }
+
+    fun closeSubCommentSheet() = _uiState.update { it.copy(activeSubComment = null) }
+
+    // --- Lightbox & Save Original Image ---
+    fun openLightbox(postId: Long, index: Int) = _uiState.update { it.copy(lightbox = LightboxState(postId, index)) }
+    fun setLightboxIndex(index: Int) = _uiState.update { s ->
+        s.lightbox?.let { s.copy(lightbox = it.copy(index = index)) } ?: s
+    }
+
+    fun closeLightbox() = _uiState.update { it.copy(lightbox = null) }
+
+    fun openStandaloneImage(url: String?, title: String, subtitle: String) {
+        if (url.isNullOrBlank()) return
+        _uiState.update { it.copy(standaloneImage = StandaloneImageState(url, title, subtitle)) }
+    }
+
+    fun closeStandaloneImage() = _uiState.update { it.copy(standaloneImage = null) }
+
+    fun saveStandaloneImage() {
+        val url = _uiState.value.standaloneImage?.url ?: return
+        viewModelScope.launch {
+            showToast("正在保存原图到相册…")
+            val res = ImageSaver.saveToGallery(getApplication(), url)
+            res.onSuccess { name -> showToast("已保存到 Pictures/Weilan/$name") }
+                .onFailure { err -> showToast("保存失败：${err.message}") }
+        }
+    }
+
+    fun saveCurrentLightboxImage() {
+        val state = _uiState.value
+        val lb = state.lightbox ?: return
+        val post = state.findPostById(lb.postId) ?: return
+        val art = post.mediaArts.getOrNull(lb.index) ?: return
+        val url = art.largeImageUrl ?: art.imageUrl ?: return
+        viewModelScope.launch {
+            showToast("正在保存原图到相册…")
+            val res = ImageSaver.saveToGallery(getApplication(), url)
+            res.onSuccess { name ->
+                showToast("已保存到 Pictures/Weilan/$name")
+            }.onFailure { err ->
+                showToast("保存失败：${err.message}")
+            }
+        }
+    }
+
+    // --- Live Room ---
+    fun openLiveRoom(title: String, url: String?) {
+        if (url.isNullOrBlank()) return
+        _uiState.update { it.copy(activeLiveRoom = LiveRoomState(title, url)) }
+    }
+
+    fun closeLiveRoom() = _uiState.update { it.copy(activeLiveRoom = null) }
+
+    fun handleAvatarClick(uid: String, name: String, isLive: Boolean, liveUrl: String?) {
+        if (isLive && !liveUrl.isNullOrBlank()) {
+            openLiveRoom(name, liveUrl)
+        } else {
+            openUserProfile(uid)
+        }
+    }
+
+    // --- Video ---
+    fun openVideo(postId: Long) = _uiState.update { it.copy(activeVideoPostId = postId) }
+    fun closeVideo() = _uiState.update { it.copy(activeVideoPostId = null) }
+
+    // --- Inbox & DM Chat ---
+    fun markAllRead() = _uiState.update { state ->
+        state.copy(
+            notifications = state.notifications.map { it.copy(unread = false) },
+            chats = state.chats.map { it.copy(unread = 0) },
+            toastMessage = "全部消息与私信已读"
+        )
+    }
+
+    fun openChat(chatId: String) {
+        val state = _uiState.value
+        _uiState.update { s ->
+            s.copy(
+                activeChatId = chatId,
+                chats = s.chats.map { if (it.id == chatId) it.copy(unread = 0) else it }
+            )
+        }
+        val chat = state.chats.find { it.id == chatId } ?: return
+        if (state.isLoggedIn) {
+            viewModelScope.launch {
+                val res = api.fetchChatMessages(state.session.cookie, state.session.xsrfToken, chat.uid, state.session.uid)
+                res.onSuccess { msgs ->
+                    if (msgs.isNotEmpty()) {
+                        _uiState.update { s ->
+                            s.copy(chats = s.chats.map { if (it.id == chatId) it.copy(messages = msgs) else it })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeChat() = _uiState.update { it.copy(activeChatId = null) }
+
+    fun sendChatMessage(chatId: String, text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val state = _uiState.value
+        val chat = state.chats.find { it.id == chatId } ?: return
+        if (state.isLoggedIn) {
+            viewModelScope.launch {
+                val res = api.sendDirectMessage(state.session.cookie, state.session.xsrfToken, chat.uid, trimmed)
+                res.onFailure { err ->
+                    showToast(err.message ?: "私信发送失败")
+                }
+            }
+        }
+        _uiState.update { s ->
+            s.copy(
+                chats = s.chats.map { c ->
+                    if (c.id != chatId) c else c.copy(
+                        lastTime = "刚刚",
+                        messages = c.messages + ChatMessage(
+                            id = System.currentTimeMillis(),
+                            fromMe = true,
+                            text = trimmed,
+                            time = "刚刚",
+                            read = false
+                        )
+                    )
+                }
+            )
+        }
+    }
+
+    // --- Post More Actions Menu ---
+    fun openPostMenu(postId: Long) = _uiState.update { it.copy(activeMenuPostId = postId) }
+    fun closePostMenu() = _uiState.update { it.copy(activeMenuPostId = null) }
+
+    fun hidePost(postId: Long, reason: String = "已隐藏该条微博") {
+        _uiState.update { s ->
+            s.copy(
+                posts = s.posts.filterNot { it.id == postId },
+                searchResults = s.searchResults?.filterNot { it.id == postId },
+                activeMenuPostId = null,
+                toastMessage = reason
+            )
+        }
+    }
+
+    fun unfollowAuthor(post: WeiboPost) {
+        val state = _uiState.value
+        _uiState.update { it.copy(activeMenuPostId = null) }
+        if (!state.isLoggedIn) {
+            openLoginScreen()
+            return
+        }
+        viewModelScope.launch {
+            val res = api.unfollowUser(state.session.cookie, state.session.xsrfToken, post.authorUid)
+            res.onSuccess {
+                showToast("已取消关注 ${post.author}")
+            }.onFailure { err ->
+                showToast(err.message ?: "取消关注失败")
+            }
+        }
+    }
+
+    // --- User Profile Page (Click any Avatar) ---
+    fun openUserProfile(uid: String) {
+        if (uid.isBlank()) {
+            showToast("无法获取该用户主页信息")
+            return
+        }
+        val state = _uiState.value
+        _uiState.update {
+            it.copy(
+                activeUserProfile = null,
+                activeUserPosts = emptyList(),
+                isLoadingUserProfile = true
+            )
+        }
+        viewModelScope.launch {
+            val detailRes = api.fetchUserDetail(state.session.cookie, state.session.xsrfToken, uid)
+            val postsRes = api.fetchUserStatuses(state.session.cookie, state.session.xsrfToken, uid)
+            detailRes.onSuccess { detail ->
+                _uiState.update {
+                    it.copy(
+                        activeUserProfile = detail,
+                        activeUserPosts = postsRes.getOrDefault(emptyList()),
+                        isLoadingUserProfile = false
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(isLoadingUserProfile = false, toastMessage = err.message ?: "加载用户主页失败")
+                }
+            }
+        }
+    }
+
+    fun closeUserProfile() = _uiState.update {
+        it.copy(activeUserProfile = null, activeUserPosts = emptyList(), isLoadingUserProfile = false)
+    }
+
+    fun toggleFollowActiveUser() {
+        val state = _uiState.value
+        val user = state.activeUserProfile ?: return
+        if (!state.isLoggedIn) {
+            openLoginScreen()
+            return
+        }
+        val targetFollowing = !user.following
+        viewModelScope.launch {
+            val res = if (targetFollowing) {
+                api.followUser(state.session.cookie, state.session.xsrfToken, user.uid)
+            } else {
+                api.unfollowUser(state.session.cookie, state.session.xsrfToken, user.uid)
+            }
+            res.onSuccess {
+                _uiState.update { s ->
+                    s.copy(
+                        activeUserProfile = s.activeUserProfile?.copy(following = targetFollowing),
+                        toastMessage = if (targetFollowing) "已关注 ${user.screenName}" else "已取消关注 ${user.screenName}"
+                    )
+                }
+            }.onFailure { err ->
+                showToast(err.message ?: "操作失败")
+            }
+        }
+    }
+
+    fun startChatWithUser(user: WeiboUserDetail) {
+        val state = _uiState.value
+        if (!state.isLoggedIn) {
+            openLoginScreen()
+            return
+        }
+        val existing = state.chats.find { it.uid == user.uid }
+        if (existing == null) {
+            val newThread = ChatThread(
+                id = user.uid,
+                uid = user.uid,
+                user = user.screenName,
+                status = "微博私信",
+                avatarChar = user.screenName.firstOrNull()?.toString() ?: "信",
+                avatarStart = Color(0xFF4F46E5),
+                avatarEnd = Color(0xFF06B6D4),
+                avatarUrl = user.avatarUrl,
+                unread = 0,
+                lastTime = "刚刚",
+                messages = emptyList()
+            )
+            _uiState.update { s -> s.copy(chats = listOf(newThread) + s.chats) }
+        }
+        openChat(user.uid)
+    }
+
+    // --- Compose ---
+    fun setComposeOpen(open: Boolean) {
+        if (open && !_uiState.value.isLoggedIn) {
+            openLoginScreen()
+            return
+        }
+        _uiState.update { it.copy(composeOpen = open) }
+    }
+
+    fun publishPostWithMedia(text: String, imageUris: List<Uri>, visible: Int) {
+        val state = _uiState.value
+        if (!state.isLoggedIn) {
+            openLoginScreen()
+            return
+        }
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() && imageUris.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPublishing = true) }
+            val uploadedIds = mutableListOf<String>()
+            val resolver = getApplication<Application>().contentResolver
+            for ((idx, uri) in imageUris.withIndex()) {
+                val bytes = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                if (bytes != null) {
+                    val upRes = api.uploadPic(state.session.cookie, state.session.xsrfToken, bytes, "weilan_$idx.jpg")
+                    upRes.onSuccess { uploadedIds += it }
+                }
+            }
+            val finalContent = trimmed.ifBlank { "分享图片" }
+            val res = api.publishStatus(
+                cookie = state.session.cookie,
+                xsrf = state.session.xsrfToken,
+                content = finalContent,
+                picIds = uploadedIds,
+                visible = visible
+            )
+            res.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isPublishing = false,
+                        composeOpen = false,
+                        toastMessage = if (uploadedIds.isNotEmpty()) "已发布图文微博 (${uploadedIds.size}图)" else "已发布到微博"
+                    )
+                }
+                refreshTimeline()
+            }.onFailure { err ->
+                _uiState.update { it.copy(isPublishing = false, toastMessage = err.message ?: "发布失败") }
+            }
+        }
+    }
+
+    fun showToast(msg: String) = _uiState.update { it.copy(toastMessage = msg) }
+    fun clearToast() = _uiState.update { it.copy(toastMessage = null) }
+}

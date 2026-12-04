@@ -1,0 +1,561 @@
+package com.weilan.app.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.weilan.app.BuildConfig
+import com.weilan.app.ui.ProfileSubPage
+import com.weilan.app.ui.WeilanUiState
+import com.weilan.app.ui.WeilanViewModel
+import com.weilan.app.ui.components.GradientAvatar
+import com.weilan.app.ui.components.WeiboNetworkImage
+import com.weilan.app.ui.theme.FeedLayoutStyle
+import com.weilan.app.ui.theme.FontScalePreset
+import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.LocalWeilanPrefs
+import com.weilan.app.ui.theme.WeilanAccent
+
+@Composable
+fun ProfileScreen(
+    state: WeilanUiState,
+    viewModel: WeilanViewModel
+) {
+    val colors = LocalWeilanColors.current
+    val prefs = LocalWeilanPrefs.current
+    var showKeywordsDialog by remember { mutableStateOf(false) }
+
+    val session = state.session
+    val displayName = if (state.isLoggedIn) session.screenName.ifBlank { "微博用户" } else "未登录账号"
+    val handleLine = if (state.isLoggedIn) "UID ${session.uid} · 已同步微博账号" else "点击右侧按钮登录你的微博账号"
+    val bioText = if (state.isLoggedIn) {
+        session.description.ifBlank { "已接入微博真实关注流、消息与实时热搜。" }
+    } else {
+        "登录后可查看你的关注列表、粉丝列表、本人微博、消息通知与私信。"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+    ) {
+        // Top Bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.glass)
+                .statusBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("个人主页", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.surface2)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("Weilan V${BuildConfig.VERSION_NAME}", color = colors.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            HorizontalDivider(thickness = 0.7.dp, color = colors.border)
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 116.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Profile Hero Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(104.dp)
+                                .background(Brush.linearGradient(listOf(colors.accent, Color(0xFF1E1B4B))))
+                                .let { mod ->
+                                    if (state.isLoggedIn && session.coverUrl.isNotBlank()) {
+                                        mod.clickable {
+                                            viewModel.openStandaloneImage(session.coverUrl, displayName, "主页背景图")
+                                        }
+                                    } else mod
+                                }
+                        ) {
+                            if (state.isLoggedIn && session.coverUrl.isNotBlank()) {
+                                WeiboNetworkImage(
+                                    url = session.coverUrl,
+                                    contentDescription = "个人背景图",
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .offset(y = (-26).dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(colors.surface)
+                                        .let { mod ->
+                                            if (state.isLoggedIn && session.avatarUrl.isNotBlank()) {
+                                                mod.clickable {
+                                                    viewModel.openStandaloneImage(session.avatarUrl, displayName, "高清头像")
+                                                }
+                                            } else mod
+                                        }
+                                        .padding(3.dp)
+                                ) {
+                                    GradientAvatar(
+                                        char = displayName.firstOrNull()?.toString() ?: "澜",
+                                        startColor = Color(0xFF6366F1),
+                                        endColor = Color(0xFFEC4899),
+                                        size = 60.dp,
+                                        cornerRadius = 15.dp,
+                                        avatarUrl = if (state.isLoggedIn) session.avatarUrl.ifBlank { null } else null
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (state.isLoggedIn) colors.surface2 else colors.accent)
+                                        .clickable {
+                                            if (state.isLoggedIn) viewModel.logout() else viewModel.openLoginScreen()
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = if (state.isLoggedIn) "退出登录" else "登录微博账号",
+                                        color = if (state.isLoggedIn) colors.textPrimary else colors.accentOn,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            Column(modifier = Modifier.offset(y = (-14).dp)) {
+                                Text(displayName, color = colors.textPrimary, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
+                                Text(handleLine, color = colors.textTertiary, fontSize = 12.sp)
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    bioText,
+                                    color = colors.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 19.sp
+                                )
+                            }
+
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            Spacer(Modifier.height(12.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                StatColumn(if (state.isLoggedIn) "${session.followCount}" else "--", "关注") {
+                                    viewModel.openProfileSubPage(ProfileSubPage.FOLLOWING)
+                                }
+                                StatColumn(if (state.isLoggedIn) "${session.followersCount}" else "--", "粉丝") {
+                                    viewModel.openProfileSubPage(ProfileSubPage.FOLLOWERS)
+                                }
+                                StatColumn(if (state.isLoggedIn) "${session.statusesCount}" else "--", "微博") {
+                                    viewModel.openProfileSubPage(ProfileSubPage.MY_POSTS)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Appearance & Reading Customization Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // 1. 8 Curated Accents
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("个性主题色", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(prefs.accent.displayName, color = colors.accentText, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            }
+                            WeilanAccent.entries.chunked(4).forEach { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    row.forEach { accent ->
+                                        val selected = prefs.accent == accent
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(if (selected) colors.accentSoft else colors.surface2)
+                                                .clickable { viewModel.setAccent(accent) }
+                                                .padding(vertical = 9.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(accent.swatch)
+                                                    .let {
+                                                        if (selected) it.border(2.dp, colors.surface, CircleShape) else it
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (selected) {
+                                                    Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                                }
+                                            }
+                                            Text(
+                                                text = accent.shortName,
+                                                color = if (selected) colors.accentText else colors.textSecondary,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+
+                        // 2. Surface Mode
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("外观模式", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(colors.surface2)
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                SegmentedChoice("● OLED 纯黑", prefs.isDark, Modifier.weight(1f)) { viewModel.setDarkTheme(true) }
+                                SegmentedChoice("○ 瓷白浅色", !prefs.isDark, Modifier.weight(1f)) { viewModel.setDarkTheme(false) }
+                            }
+                        }
+
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+
+                        // 3. Feed Layout Style
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("信息流版式", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(colors.surface2)
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FeedLayoutStyle.entries.forEach { style ->
+                                    SegmentedChoice(style.label, prefs.layoutStyle == style, Modifier.weight(1f)) {
+                                        viewModel.setLayoutStyle(style)
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+
+                        // 4. Font Scale & Line Height + Live Preview
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("字号与行高", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(prefs.fontScale.specLabel, color = colors.textTertiary, fontSize = 11.sp)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(colors.surface2)
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FontScalePreset.entries.forEach { preset ->
+                                    SegmentedChoice(preset.label, prefs.fontScale == preset, Modifier.weight(1f)) {
+                                        viewModel.setFontScale(preset)
+                                    }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colors.surface2)
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    text = "预览：傍晚六点半的滨海公路，云层像被调色盘重新洗过一遍。",
+                                    color = colors.textSecondary,
+                                    fontSize = prefs.fontScale.bodySize,
+                                    lineHeight = prefs.fontScale.bodyLineHeight
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Extra Settings Rows
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        PreferenceRow(
+                            "图片加载策略",
+                            if (state.wifiOriginalImage) "Wi-Fi 自动原图" else "省流标清模式"
+                        ) { viewModel.setWifiOriginalImage(!state.wifiOriginalImage) }
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+                        PreferenceRow(
+                            "信息流去噪过滤",
+                            "${state.blockedKeywords.size} 条屏蔽词"
+                        ) { showKeywordsDialog = true }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showKeywordsDialog) {
+        BlockedKeywordsDialog(
+            keywords = state.blockedKeywords,
+            onAdd = { viewModel.addBlockedKeyword(it) },
+            onRemove = { viewModel.removeBlockedKeyword(it) },
+            onDismiss = { showKeywordsDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun BlockedKeywordsDialog(
+    keywords: Set<String>,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    var newKeyword by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        title = {
+            Text("信息流屏蔽词管理", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("包含以下关键词的微博将自动从首页隐藏：", color = colors.textSecondary, fontSize = 12.sp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BasicTextField(
+                        value = newKeyword,
+                        onValueChange = { newKeyword = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.sp, lineHeight = 18.sp),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surface2)
+                            .padding(horizontal = 12.dp),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (newKeyword.isEmpty()) {
+                                    Text("输入要屏蔽的词…", color = colors.textTertiary, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1)
+                                }
+                                innerTextField()
+                            }
+                        }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.accent)
+                            .clickable {
+                                if (newKeyword.isNotBlank()) {
+                                    onAdd(newKeyword)
+                                    newKeyword = ""
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text("添加", color = colors.accentOn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    keywords.forEach { kw ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surface2)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(kw, color = colors.textPrimary, fontSize = 12.5.sp)
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "删除",
+                                tint = colors.textTertiary,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable { onRemove(kw) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("完成", color = colors.accentText, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun StatColumn(value: String, label: String, onClick: () -> Unit) {
+    val colors = LocalWeilanColors.current
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Text(value, color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = colors.textTertiary, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun SegmentedChoice(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) colors.surface else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (selected) colors.textPrimary else colors.textSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun PreferenceRow(title: String, value: String, onClick: () -> Unit) {
+    val colors = LocalWeilanColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(value, color = colors.textTertiary, fontSize = 12.sp)
+    }
+}

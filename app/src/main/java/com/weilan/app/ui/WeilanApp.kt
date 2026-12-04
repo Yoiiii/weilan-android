@@ -1,0 +1,721 @@
+package com.weilan.app.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonRemove
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.weilan.app.ui.screens.ChatDetailScreen
+import com.weilan.app.ui.screens.ComposeScreen
+import com.weilan.app.ui.screens.DiscoverScreen
+import com.weilan.app.ui.screens.GalleryLightboxOverlay
+import com.weilan.app.ui.screens.HomeScreen
+import com.weilan.app.ui.screens.InboxScreen
+import com.weilan.app.ui.screens.LiveRoomScreen
+import com.weilan.app.ui.screens.PostDetailScreen
+import com.weilan.app.ui.screens.ProfileScreen
+import com.weilan.app.ui.screens.ProfileSubPageScreen
+import com.weilan.app.ui.screens.SingleImageLightboxOverlay
+import com.weilan.app.ui.screens.SubCommentModalSheet
+import com.weilan.app.ui.screens.UserProfileScreen
+import com.weilan.app.ui.screens.VideoPlayerOverlay
+import com.weilan.app.ui.screens.WeiboLoginScreen
+import com.weilan.app.ui.theme.LocalWeilanColors
+import kotlinx.coroutines.delay
+
+@Composable
+fun WeilanApp(viewModel: WeilanViewModel) {
+    val state by viewModel.uiState.collectAsState()
+    val colors = LocalWeilanColors.current
+
+    // Auto-dismiss toast
+    LaunchedEffect(state.toastMessage) {
+        if (state.toastMessage != null) {
+            delay(1800)
+            viewModel.clearToast()
+        }
+    }
+
+    // Predictive Back handling for overlays & sub-pages
+    BackHandler(
+        enabled = state.loginScreenOpen ||
+            state.composeOpen ||
+            state.activeLiveRoom != null ||
+            state.standaloneImage != null ||
+            state.lightbox != null ||
+            state.activeVideoPostId != null ||
+            state.activeSubComment != null ||
+            state.activeDetailPostId != null ||
+            state.activeChatId != null ||
+            state.activeUserProfile != null ||
+            state.isLoadingUserProfile ||
+            state.activeProfileSubPage != null
+    ) {
+        when {
+            state.loginScreenOpen -> viewModel.closeLoginScreen()
+            state.composeOpen -> viewModel.setComposeOpen(false)
+            state.activeLiveRoom != null -> viewModel.closeLiveRoom()
+            state.standaloneImage != null -> viewModel.closeStandaloneImage()
+            state.lightbox != null -> viewModel.closeLightbox()
+            state.activeVideoPostId != null -> viewModel.closeVideo()
+            state.activeSubComment != null -> viewModel.closeSubCommentSheet()
+            state.activeDetailPostId != null -> viewModel.closeDetail()
+            state.activeChatId != null -> viewModel.closeChat()
+            state.activeUserProfile != null || state.isLoadingUserProfile -> viewModel.closeUserProfile()
+            state.activeProfileSubPage != null -> viewModel.closeProfileSubPage()
+        }
+    }
+
+    val pushEnter = slideInHorizontally(
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+    ) { it } + fadeIn(tween(200))
+    val pushExit = slideOutHorizontally(animationSpec = tween(220)) { it } + fadeOut(tween(180))
+
+    val imageZoomEnter = scaleIn(
+        initialScale = 0.84f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+    ) + fadeIn(tween(200))
+    val imageZoomExit = scaleOut(
+        targetScale = 0.88f,
+        animationSpec = tween(170)
+    ) + fadeOut(tween(170))
+
+    Box(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
+        // 1. Primary 4-Tab Content with Directional Fluid Transition
+        AnimatedContent(
+            targetState = state.currentTab,
+            transitionSpec = {
+                val forward = targetState.ordinal >= initialState.ordinal
+                val enter = slideInHorizontally(tween(240)) { if (forward) it / 8 else -it / 8 } + fadeIn(tween(220))
+                val exit = slideOutHorizontally(tween(180)) { if (forward) -it / 10 else it / 10 } + fadeOut(tween(160))
+                enter togetherWith exit
+            },
+            label = "mainTabTransition"
+        ) { tab ->
+            when (tab) {
+                MainTab.HOME -> HomeScreen(state, viewModel)
+                MainTab.DISCOVER -> DiscoverScreen(state, viewModel)
+                MainTab.INBOX -> InboxScreen(state, viewModel)
+                MainTab.PROFILE -> ProfileScreen(state, viewModel)
+            }
+        }
+
+        // 2. Floating Compose Squircle FAB with Spring Scale Transition
+        AnimatedVisibility(
+            visible = state.currentTab == MainTab.HOME && state.activeDetailPostId == null && state.activeVideoPostId == null,
+            enter = scaleIn(spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)) + fadeIn(tween(180)),
+            exit = scaleOut(tween(150)) + fadeOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 18.dp, bottom = 92.dp)
+        ) {
+            FloatingActionButton(
+                onClick = { viewModel.setComposeOpen(true) },
+                shape = RoundedCornerShape(18.dp),
+                containerColor = colors.accent,
+                contentColor = colors.accentOn,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
+                modifier = Modifier.size(54.dp)
+            ) {
+                Icon(Icons.Rounded.Edit, contentDescription = "发微博", modifier = Modifier.size(22.dp))
+            }
+        }
+
+        // 3. Floating Glass Pill Bottom Navigation Dock
+        FloatingPillDock(
+            currentTab = state.currentTab,
+            hasUnreadInbox = state.hasUnreadInbox,
+            onSelectTab = { viewModel.selectTab(it) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+        )
+
+        // 3.5 Profile Sub-Page (Following / Followers / My Posts)
+        AnimatedVisibility(
+            visible = state.activeProfileSubPage != null,
+            enter = pushEnter,
+            exit = pushExit
+        ) {
+            state.activeProfileSubPage?.let { page ->
+                ProfileSubPageScreen(page = page, state = state, viewModel = viewModel)
+            }
+        }
+
+        // 3.6 Any User Profile Page (Click Avatar)
+        AnimatedVisibility(
+            visible = state.activeUserProfile != null || state.isLoadingUserProfile,
+            enter = pushEnter,
+            exit = pushExit
+        ) {
+            UserProfileScreen(state = state, viewModel = viewModel)
+        }
+
+        // 4. Post Detail Slide-Over Screen
+        val detailPost = state.activeDetailPostId?.let { id -> state.findPostById(id) }
+        AnimatedVisibility(
+            visible = detailPost != null,
+            enter = pushEnter,
+            exit = pushExit
+        ) {
+            detailPost?.let { post ->
+                PostDetailScreen(
+                    post = post,
+                    commentSort = state.commentSort,
+                    onSortChange = { viewModel.setCommentSort(it) },
+                    onBack = { viewModel.closeDetail() },
+                    onAuthorClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
+                    onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
+                    onCommentLike = { cId -> viewModel.toggleCommentLike(post.id, cId) },
+                    onOpenSubComments = { cId -> viewModel.openSubCommentSheet(post.id, cId) },
+                    onSendComment = { txt, target -> viewModel.addComment(post.id, txt, target) },
+                    onShareClick = { viewModel.showToast("已复制微博链接") }
+                )
+            }
+        }
+
+        // 5. DM Chat Slide-Over Screen
+        val activeChat = state.activeChatId?.let { id -> state.chats.find { it.id == id } }
+        AnimatedVisibility(
+            visible = activeChat != null,
+            enter = pushEnter,
+            exit = pushExit
+        ) {
+            activeChat?.let { chat ->
+                ChatDetailScreen(
+                    chat = chat,
+                    onBack = { viewModel.closeChat() },
+                    onSend = { msg -> viewModel.sendChatMessage(chat.id, msg) }
+                )
+            }
+        }
+
+        // 6. Fullscreen Video Player Overlay
+        val videoPost = state.activeVideoPostId?.let { id -> state.findPostById(id) }
+        AnimatedVisibility(
+            visible = videoPost != null,
+            enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(220)),
+            exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(180))
+        ) {
+            videoPost?.let { post ->
+                VideoPlayerOverlay(
+                    post = post,
+                    onClose = { viewModel.closeVideo() },
+                    onLikeClick = { viewModel.toggleLike(post.id) },
+                    onCommentClick = {
+                        viewModel.closeVideo()
+                        viewModel.openDetail(post.id)
+                    }
+                )
+            }
+        }
+
+        // 7. EXIF Gallery Lightbox Overlay with Zoom-In Spring Transition
+        val lb = state.lightbox
+        val lbPost = lb?.let { l -> state.findPostById(l.postId) }
+        AnimatedVisibility(
+            visible = lb != null && lbPost != null,
+            enter = imageZoomEnter,
+            exit = imageZoomExit
+        ) {
+            if (lb != null && lbPost != null) {
+                GalleryLightboxOverlay(
+                    post = lbPost,
+                    initialIndex = lb.index,
+                    onIndexChanged = { idx -> viewModel.setLightboxIndex(idx) },
+                    onSaveOriginal = { viewModel.saveCurrentLightboxImage() },
+                    onClose = { viewModel.closeLightbox() }
+                )
+            }
+        }
+
+        // 7.2 Standalone Avatar / Cover Image Lightbox with Zoom-In Spring Transition
+        AnimatedVisibility(
+            visible = state.standaloneImage != null,
+            enter = imageZoomEnter,
+            exit = imageZoomExit
+        ) {
+            state.standaloneImage?.let { img ->
+                SingleImageLightboxOverlay(
+                    url = img.url,
+                    title = img.title,
+                    subtitle = img.subtitle,
+                    onSaveOriginal = { viewModel.saveStandaloneImage() },
+                    onClose = { viewModel.closeStandaloneImage() }
+                )
+            }
+        }
+
+        // 7.3 Live Room Overlay
+        AnimatedVisibility(
+            visible = state.activeLiveRoom != null,
+            enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(220)),
+            exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(180))
+        ) {
+            state.activeLiveRoom?.let { live ->
+                LiveRoomScreen(
+                    title = live.title,
+                    liveUrl = live.url,
+                    cookie = state.session.cookie,
+                    onClose = { viewModel.closeLiveRoom() }
+                )
+            }
+        }
+
+        // 7.5 Embedded Weibo WebView Login Screen
+        AnimatedVisibility(
+            visible = state.loginScreenOpen,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut()
+        ) {
+            WeiboLoginScreen(
+                onLoginCaptured = { cookie -> viewModel.onLoginCookieCaptured(cookie) },
+                onClose = { viewModel.closeLoginScreen() }
+            )
+        }
+
+        // 8. Sub-Comment Bottom Sheet (楼中楼)
+        state.activeSubComment?.let { (postId, commentId) ->
+            val targetComment = state.posts.find { it.id == postId }?.comments?.find { it.id == commentId }
+            if (targetComment != null) {
+                SubCommentModalSheet(
+                    comment = targetComment,
+                    onDismiss = { viewModel.closeSubCommentSheet() }
+                )
+            }
+        }
+
+        // 9. Fullscreen Compose Screen
+        AnimatedVisibility(
+            visible = state.composeOpen,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut()
+        ) {
+            ComposeScreen(
+                state = state,
+                viewModel = viewModel,
+                onClose = { viewModel.setComposeOpen(false) }
+            )
+        }
+
+        // 9.5 Post More Actions Bottom Sheet (···)
+        val menuPost = state.activeMenuPostId?.let { id -> state.findPostById(id) }
+        if (menuPost != null) {
+            PostMoreActionSheet(
+                post = menuPost,
+                onDismiss = { viewModel.closePostMenu() },
+                onToggleBookmark = {
+                    viewModel.toggleBookmark(menuPost.id)
+                    viewModel.closePostMenu()
+                },
+                onBlockAuthor = {
+                    viewModel.addBlockedKeyword(menuPost.author)
+                    viewModel.closePostMenu()
+                },
+                onUnfollow = { viewModel.unfollowAuthor(menuPost) },
+                onReportHide = { viewModel.hidePost(menuPost.id, "已提交反馈并隐藏该条微博") },
+                onCopied = {
+                    viewModel.closePostMenu()
+                    viewModel.showToast("已复制微博正文")
+                }
+            )
+        }
+
+        // 10. Floating Toast Pill
+        AnimatedVisibility(
+            visible = state.toastMessage != null,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 56.dp)
+        ) {
+            state.toastMessage?.let { msg ->
+                Surface(
+                    shape = CircleShape,
+                    color = colors.textPrimary,
+                    shadowElevation = 6.dp
+                ) {
+                    Text(
+                        text = msg,
+                        color = colors.canvas,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingPillDock(
+    currentTab: MainTab,
+    hasUnreadInbox: Boolean,
+    onSelectTab: (MainTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalWeilanColors.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(60.dp),
+        shape = CircleShape,
+        color = colors.dockBg,
+        border = BorderStroke(1.dp, colors.border),
+        shadowElevation = 12.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DockNavItem(Icons.Rounded.Home, "首页", currentTab == MainTab.HOME, false) { onSelectTab(MainTab.HOME) }
+            DockNavItem(Icons.Rounded.Search, "发现", currentTab == MainTab.DISCOVER, false) { onSelectTab(MainTab.DISCOVER) }
+            DockNavItem(Icons.Rounded.Notifications, "消息", currentTab == MainTab.INBOX, hasUnreadInbox) { onSelectTab(MainTab.INBOX) }
+            DockNavItem(Icons.Rounded.Person, "我的", currentTab == MainTab.PROFILE, false) { onSelectTab(MainTab.PROFILE) }
+        }
+    }
+}
+
+@Composable
+private fun DockNavItem(
+    icon: ImageVector,
+    contentDescription: String,
+    selected: Boolean,
+    showDot: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    val pillColor by animateColorAsState(
+        targetValue = if (selected) colors.accentSoft else Color.Transparent,
+        label = "dockPillColor"
+    )
+    val iconColor by animateColorAsState(
+        targetValue = if (selected) colors.accent else colors.textTertiary,
+        label = "dockIconColor"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.12f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "dockIconScale"
+    )
+    Box(
+        modifier = Modifier
+            .width(64.dp)
+            .height(44.dp)
+            .clip(CircleShape)
+            .background(pillColor)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = iconColor,
+            modifier = Modifier
+                .size(22.dp)
+                .scale(iconScale)
+        )
+        if (showDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 18.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(colors.accent)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ComposeModalSheet(
+    onDismiss: () -> Unit,
+    onPublish: (String) -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    var text by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.surface2)
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text("取消", color = colors.textSecondary, fontSize = 12.5.sp)
+                }
+                Text("发布微博", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.accent)
+                        .clickable { onPublish(text) }
+                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                ) {
+                    Text("发布", color = colors.accentOn, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                textStyle = TextStyle(color = colors.textPrimary, fontSize = 14.5.sp, lineHeight = 22.sp),
+                cursorBrush = SolidColor(colors.accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(132.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.surface2)
+                    .padding(14.dp),
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopStart
+                    ) {
+                        if (text.isEmpty()) {
+                            Text(
+                                text = "分享此刻的想法、影像或灵感…",
+                                color = colors.textTertiary,
+                                fontSize = 14.5.sp,
+                                lineHeight = 22.sp
+                            )
+                        }
+                        innerTextField()
+                    }
+                }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surface2)
+                            .clickable { text += "#MaterialYou# " }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("# 话题", color = colors.textSecondary, fontSize = 12.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surface2)
+                            .clickable { text += "@微澜客户端 " }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("@ 好友", color = colors.textSecondary, fontSize = 12.sp)
+                    }
+                }
+                Text("${text.length} / 2000", color = colors.textTertiary, fontSize = 11.5.sp)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PostMoreActionSheet(
+    post: com.weilan.app.data.WeiboPost,
+    onDismiss: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onBlockAuthor: () -> Unit,
+    onUnfollow: () -> Unit,
+    onReportHide: () -> Unit,
+    onCopied: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    val context = LocalContext.current
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = post.author,
+                color = colors.textTertiary,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+            ActionSheetRow(
+                icon = if (post.bookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                title = if (post.bookmarked) "取消收藏" else "收藏微博",
+                onClick = onToggleBookmark
+            )
+            ActionSheetRow(
+                icon = Icons.Rounded.ContentCopy,
+                title = "复制正文",
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("weibo_text", post.text))
+                    onCopied()
+                }
+            )
+            ActionSheetRow(
+                icon = Icons.Rounded.Share,
+                title = "分享微博链接",
+                onClick = {
+                    val shareUrl = "https://m.weibo.cn/detail/${post.rawMid}"
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "${post.author}：${post.text.take(60)} $shareUrl")
+                    }
+                    context.startActivity(Intent.createChooser(intent, "分享微博"))
+                    onDismiss()
+                }
+            )
+            ActionSheetRow(
+                icon = Icons.Rounded.Block,
+                title = "屏蔽博主「${post.author}」",
+                onClick = onBlockAuthor
+            )
+            ActionSheetRow(
+                icon = Icons.Rounded.PersonRemove,
+                title = "取消关注",
+                onClick = onUnfollow
+            )
+            ActionSheetRow(
+                icon = Icons.Rounded.Flag,
+                title = "投诉 / 不感兴趣",
+                tint = colors.accent,
+                onClick = onReportHide
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionSheetRow(
+    icon: ImageVector,
+    title: String,
+    tint: Color? = null,
+    onClick: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    val resolvedTint = tint ?: colors.textPrimary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surface2)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = resolvedTint, modifier = Modifier.size(20.dp))
+        Text(title, color = resolvedTint, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}

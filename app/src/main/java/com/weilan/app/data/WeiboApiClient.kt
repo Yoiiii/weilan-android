@@ -1,0 +1,795 @@
+package com.weilan.app.data
+
+import android.text.Html
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+data class TimelineResult(
+    val posts: List<WeiboPost>,
+    val nextMaxId: String?
+)
+
+class WeiboApiClient {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    private val mobileUserAgent =
+        "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    private fun buildRequest(url: String, cookie: String, xsrf: String = ""): Request.Builder {
+        val builder = Request.Builder()
+            .url(url)
+            .header("User-Agent", mobileUserAgent)
+            .header("Referer", "https://m.weibo.cn/")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Accept", "application/json, text/plain, */*")
+        if (cookie.isNotBlank()) {
+            builder.header("Cookie", cookie)
+        }
+        if (xsrf.isNotBlank()) {
+            builder.header("X-XSRF-TOKEN", xsrf)
+        }
+        return builder
+    }
+
+    private fun executeJson(request: Request): JsonObject? {
+        client.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful || body.isBlank()) return null
+            return runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+        }
+    }
+
+    /** Fetch XSRF token (st) + current logged-in user profile */
+    suspend fun fetchSessionProfile(cookie: String): Result<StoredSession> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cfg = executeJson(buildRequest("https://m.weibo.cn/api/config", cookie).get().build())
+                ?: error("无法连接微博接口，请检查网络")
+            val data = cfg.obj("data") ?: error("登录态解析失败")
+            val isLogin = data.bool("login") ?: false
+            val st = data.str("st") ?: extractCookieValue(cookie, "XSRF-TOKEN").orEmpty()
+            val uid = data.str("uid").orEmpty()
+            if (!isLogin || uid.isBlank()) {
+                error("微博登录态未生效，请重新登录")
+            }
+
+            // Fetch profile details
+            var screenName = "微博用户"
+            var avatarUrl = ""
+            var coverUrl = ""
+            var description = ""
+            var followCount = 0
+            var followersCount = 0
+            var statusesCount = 0
+
+            val profileJson = executeJson(
+                buildRequest("https://m.weibo.cn/api/container/getIndex?type=uid&value=$uid", cookie, st).get().build()
+            )
+            val userInfo = profileJson?.obj("data")?.obj("userInfo")
+            if (userInfo != null) {
+                screenName = userInfo.str("screen_name") ?: screenName
+                avatarUrl = fixUrl(userInfo.str("avatar_hd") ?: userInfo.str("profile_image_url").orEmpty())
+                coverUrl = fixUrl(userInfo.str("cover_image_phone").orEmpty())
+                description = userInfo.str("description").orEmpty()
+                followCount = userInfo.int("follow_count") ?: 0
+                followersCount = userInfo.int("followers_count") ?: 0
+                statusesCount = userInfo.int("statuses_count") ?: 0
+            }
+
+            StoredSession(
+                cookie = cookie,
+                xsrfToken = st,
+                uid = uid,
+                screenName = screenName,
+                avatarUrl = avatarUrl,
+                coverUrl = coverUrl,
+                description = description,
+                followCount = followCount,
+                followersCount = followersCount,
+                statusesCount = statusesCount
+            )
+        }
+    }
+
+    /** Fetch logged-in user's real Home Friends Timeline */
+    suspend fun fetchFriendsTimeline(
+        cookie: String,
+        xsrf: String,
+        maxId: String? = null
+    ): Result<TimelineResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = if (maxId.isNullOrBlank()) {
+                "https://m.weibo.cn/feed/friends"
+            } else {
+                "https://m.weibo.cn/feed/friends?max_id=$maxId"
+            }
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build())
+                ?: error("获取关注时间线失败")
+            val ok = root.int("ok") ?: 0
+            if (ok != 1) error(root.str("msg") ?: "登录已过期，请重新登录")
+
+            val data = root.obj("data") ?: error("时间线数据为空")
+            val statuses = data.arr("statuses").orEmpty()
+            val posts = statuses.mapNotNull { it.asObj()?.let(::parseStatusToPost) }
+            val nextMaxId = data.str("max_id") ?: data.long("max_id")?.toString()
+            TimelineResult(posts = posts, nextMaxId = nextMaxId)
+        }
+    }
+
+    /** Fetch real-time Weibo Hot Search by board type (works even without login!) */
+    suspend fun fetchHotSearch(
+        cookie: String = "",
+        filterType: String = "realtimehot"
+    ): Result<List<HotSearchItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val encodedFilter = URLEncoder.encode(filterType, "UTF-8")
+            val url = "https://m.weibo.cn/api/container/getIndex?containerid=106003type%3D25%26t%3D3%26disable_hot%3D1%26filter_type%3D$encodedFilter"
+            val root = executeJson(buildRequest(url, cookie).get().build())
+                ?: error("获取实时热搜失败")
+            val cards = root.obj("data")?.arr("cards").orEmpty()
+            val items = mutableListOf<HotSearchItem>()
+            var rankCounter = 1
+            for (cardEl in cards) {
+                val cardGroup = cardEl.asObj()?.arr("card_group") ?: continue
+                for (entryEl in cardGroup) {
+                    val entry = entryEl.asObj() ?: continue
+                    val title = entry.str("desc")?.trim().orEmpty()
+                    if (title.isBlank()) continue
+                    val extr = entry.str("desc_extr").orEmpty()
+                    // Skip pinned ads with no heat
+                    if (extr.isBlank() && items.isNotEmpty()) continue
+                    val iconUrl = entry.str("icon").orEmpty()
+                    val tag = when {
+                        iconUrl.contains("boil") || iconUrl.contains("fei") -> "沸"
+                        iconUrl.contains("hot") || iconUrl.contains("re") -> "热"
+                        iconUrl.contains("new") || iconUrl.contains("xin") -> "新"
+                        iconUrl.contains("boom") || iconUrl.contains("bao") -> "爆"
+                        else -> ""
+                    }
+                    val heatText = formatHeat(extr)
+                    val pct = (1f - (rankCounter - 1) * 0.055f).coerceIn(0.22f, 1f)
+                    items += HotSearchItem(
+                        rank = rankCounter++,
+                        title = title,
+                        heat = heatText,
+                        tag = tag,
+                        percent = pct,
+                        scheme = entry.str("scheme")
+                    )
+                    if (items.size >= 15) break
+                }
+                if (items.size >= 15) break
+            }
+            if (items.isEmpty()) error("热搜列表为空")
+            items
+        }
+    }
+
+    /** Fetch real threaded comments (including sub-comments) */
+    suspend fun fetchComments(cookie: String, xsrf: String, postMid: String): Result<List<PostComment>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://m.weibo.cn/comments/hotflow?id=$postMid&mid=$postMid&max_id_type=0"
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build())
+                ?: error("获取评论失败")
+            val list = root.obj("data")?.arr("data").orEmpty()
+            list.mapNotNull { el ->
+                val obj = el.asObj() ?: return@mapNotNull null
+                val user = obj.obj("user")
+                val author = user?.str("screen_name") ?: "微博用户"
+                val avatarUrl = fixUrl(user?.str("avatar_hd") ?: user?.str("profile_image_url").orEmpty())
+                val badge = parseVerifiedBadge(user)
+                val vipLevel = user?.int("mbrank") ?: 0
+                val isSvip = (user?.int("mbtype") ?: 0) >= 12
+                val subList = obj.arr("comments").orEmpty().mapNotNull { subEl ->
+                    val sObj = subEl.asObj() ?: return@mapNotNull null
+                    val sAuthor = sObj.obj("user")?.str("screen_name") ?: "微博用户"
+                    SubComment(
+                        id = sObj.long("id") ?: System.nanoTime(),
+                        author = sAuthor,
+                        isAuthor = false,
+                        replyTo = author,
+                        time = formatCreatedAt(sObj.str("created_at").orEmpty()),
+                        text = cleanHtml(sObj.str("text").orEmpty())
+                    )
+                }
+                PostComment(
+                    id = obj.long("id") ?: System.nanoTime(),
+                    author = author,
+                    avatarChar = author.firstOrNull()?.toString() ?: "微",
+                    avatarStart = Color(0xFF4F46E5),
+                    avatarEnd = Color(0xFF06B6D4),
+                    avatarUrl = avatarUrl.ifBlank { null },
+                    verifiedBadge = badge,
+                    vipLevel = vipLevel,
+                    isSvip = isSvip,
+                    time = formatCreatedAt(obj.str("created_at").orEmpty()),
+                    ipLocation = obj.str("source")?.removePrefix("来自")?.trim().orEmpty().ifBlank { "微博" },
+                    text = cleanHtml(obj.str("text").orEmpty()),
+                    likes = obj.int("like_count") ?: 0,
+                    liked = obj.bool("liked") ?: false,
+                    replies = subList
+                )
+            }
+        }
+    }
+
+    /** Upload a photo to Weibo and return pic_id */
+    suspend fun uploadPic(
+        cookie: String,
+        xsrf: String,
+        imageBytes: ByteArray,
+        fileName: String = "photo.jpg"
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("type", "json")
+                .addFormDataPart("st", xsrf)
+                .addFormDataPart("pic", fileName, imageBytes.toRequestBody("image/jpeg".toMediaType()))
+                .build()
+            val req = buildRequest("https://m.weibo.cn/api/statuses/uploadPic", cookie, xsrf)
+                .post(body)
+                .build()
+            val resp = executeJson(req) ?: error("图片上传失败")
+            val picId = resp.str("pic_id") ?: resp.obj("data")?.str("pic_id")
+            if (picId.isNullOrBlank()) error(resp.str("msg") ?: "图片上传未返回 pic_id")
+            picId
+        }
+    }
+
+    /** Publish a new Weibo status with optional picIds & visibility */
+    suspend fun publishStatus(
+        cookie: String,
+        xsrf: String,
+        content: String,
+        picIds: List<String> = emptyList(),
+        visible: Int = 0
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val formBuilder = FormBody.Builder()
+                .add("content", content)
+                .add("st", xsrf)
+                .add("visible", visible.toString())
+            if (picIds.isNotEmpty()) {
+                formBuilder.add("picId", picIds.joinToString(","))
+            }
+            val req = buildRequest("https://m.weibo.cn/api/statuses/update", cookie, xsrf)
+                .post(formBuilder.build())
+                .build()
+            val resp = executeJson(req) ?: error("发博请求失败")
+            if ((resp.int("ok") ?: 0) != 1) {
+                error(resp.str("msg") ?: "发布失败，可能需要重新验证登录态")
+            }
+        }
+    }
+
+    /** Post a comment on a Weibo status */
+    suspend fun createComment(cookie: String, xsrf: String, postMid: String, content: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val form = FormBody.Builder()
+                .add("id", postMid)
+                .add("mid", postMid)
+                .add("content", content)
+                .add("st", xsrf)
+                .build()
+            val req = buildRequest("https://m.weibo.cn/api/comments/create", cookie, xsrf)
+                .post(form)
+                .build()
+            val resp = executeJson(req) ?: error("评论请求失败")
+            if ((resp.int("ok") ?: 0) != 1) {
+                error(resp.str("msg") ?: "评论发布失败")
+            }
+        }
+    }
+
+    /** Search Weibo posts by keyword */
+    suspend fun searchStatuses(cookie: String, keyword: String): Result<List<WeiboPost>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val encoded = URLEncoder.encode("100103type=1&q=$keyword", "UTF-8")
+            val url = "https://m.weibo.cn/api/container/getIndex?containerid=$encoded&page_type=searchall"
+            val root = executeJson(buildRequest(url, cookie).get().build()) ?: error("搜索失败")
+            val cards = root.obj("data")?.arr("cards").orEmpty()
+            val results = mutableListOf<WeiboPost>()
+            for (c in cards) {
+                val cObj = c.asObj() ?: continue
+                cObj.obj("mblog")?.let { mblog ->
+                    parseStatusToPost(mblog)?.let { results += it }
+                }
+                cObj.arr("card_group")?.forEach { sub ->
+                    sub.asObj()?.obj("mblog")?.let { mblog ->
+                        parseStatusToPost(mblog)?.let { results += it }
+                    }
+                }
+            }
+            results
+        }
+    }
+
+    /** Fetch real user's own Weibo posts */
+    suspend fun fetchUserStatuses(cookie: String, xsrf: String, uid: String): Result<List<WeiboPost>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://m.weibo.cn/api/container/getIndex?type=uid&value=$uid&containerid=107603$uid"
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build()) ?: error("获取本人微博失败")
+            val cards = root.obj("data")?.arr("cards").orEmpty()
+            cards.mapNotNull { it.asObj()?.obj("mblog")?.let(::parseStatusToPost) }
+        }
+    }
+
+    /** Fetch real Following or Followers user list */
+    suspend fun fetchFollowUsers(
+        cookie: String,
+        xsrf: String,
+        uid: String,
+        isFollowers: Boolean
+    ): Result<List<WeiboUserItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val containerId = if (isFollowers) "231051_-_fans_-_$uid" else "231051_-_followers_-_$uid"
+            val url = "https://m.weibo.cn/api/container/getIndex?containerid=$containerId"
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build())
+                ?: error(if (isFollowers) "获取粉丝列表失败" else "获取关注列表失败")
+            val cards = root.obj("data")?.arr("cards").orEmpty()
+            val users = mutableListOf<WeiboUserItem>()
+            for (cardEl in cards) {
+                val card = cardEl.asObj() ?: continue
+                val group = card.arr("card_group") ?: continue
+                for (itemEl in group) {
+                    val item = itemEl.asObj() ?: continue
+                    val u = item.obj("user") ?: continue
+                    val id = u.str("id") ?: u.long("id")?.toString() ?: continue
+                    val name = u.str("screen_name") ?: "微博用户"
+                    val (userLive, userLiveUrl) = parseLiveInfo(u, null, id)
+                    users += WeiboUserItem(
+                        uid = id,
+                        screenName = name,
+                        avatarUrl = fixUrl(u.str("avatar_hd") ?: u.str("profile_image_url").orEmpty()).ifBlank { null },
+                        description = item.str("desc1") ?: u.str("description").orEmpty(),
+                        followersText = item.str("desc2") ?: "粉丝 ${u.int("followers_count") ?: 0}",
+                        verified = u.bool("verified") ?: false,
+                        verifiedBadge = parseVerifiedBadge(u),
+                        vipLevel = u.int("mbrank") ?: 0,
+                        isSvip = (u.int("mbtype") ?: 0) >= 12,
+                        isLive = userLive,
+                        liveRoomUrl = userLiveUrl
+                    )
+                }
+            }
+            users.distinctBy { it.uid }
+        }
+    }
+
+    /** Fetch real Inbox notifications (@me, comments, likes) */
+    suspend fun fetchInboxNotifications(cookie: String, xsrf: String): Result<List<InboxNotification>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val list = mutableListOf<InboxNotification>()
+            // 1. Comments received
+            executeJson(buildRequest("https://m.weibo.cn/message/cmt?page=1", cookie, xsrf).get().build())
+                ?.obj("data")?.arr("data")?.forEach { el ->
+                    val obj = el.asObj() ?: return@forEach
+                    val user = obj.obj("user")
+                    val name = user?.str("screen_name") ?: "微博用户"
+                    list += InboxNotification(
+                        id = obj.long("id") ?: System.nanoTime(),
+                        type = "评论",
+                        user = name,
+                        avatarChar = name.firstOrNull()?.toString() ?: "评",
+                        avatarStart = Color(0xFFEC4899),
+                        avatarEnd = Color(0xFF8B5CF6),
+                        avatarUrl = fixUrl(user?.str("profile_image_url").orEmpty()).ifBlank { null },
+                        text = cleanHtml(obj.str("text").orEmpty()).ifBlank { "评论了你的微博" },
+                        time = formatCreatedAt(obj.str("created_at").orEmpty()),
+                        unread = false
+                    )
+                }
+            // 2. Mentions (@我)
+            executeJson(buildRequest("https://m.weibo.cn/message/mentions?page=1", cookie, xsrf).get().build())
+                ?.obj("data")?.arr("data")?.forEach { el ->
+                    val obj = el.asObj() ?: return@forEach
+                    val user = obj.obj("user")
+                    val name = user?.str("screen_name") ?: "微博用户"
+                    list += InboxNotification(
+                        id = obj.long("id") ?: System.nanoTime(),
+                        type = "@我",
+                        user = name,
+                        avatarChar = name.firstOrNull()?.toString() ?: "@",
+                        avatarStart = Color(0xFF0EA5E9),
+                        avatarEnd = Color(0xFF22D3EE),
+                        avatarUrl = fixUrl(user?.str("profile_image_url").orEmpty()).ifBlank { null },
+                        text = cleanHtml(obj.str("text").orEmpty()).ifBlank { "在微博中提到了你" },
+                        time = formatCreatedAt(obj.str("created_at").orEmpty()),
+                        unread = false
+                    )
+                }
+            // 3. Likes (赞)
+            executeJson(buildRequest("https://m.weibo.cn/message/attitude?page=1", cookie, xsrf).get().build())
+                ?.obj("data")?.arr("data")?.forEach { el ->
+                    val obj = el.asObj() ?: return@forEach
+                    val user = obj.obj("user")
+                    val name = user?.str("screen_name") ?: "微博用户"
+                    val statusText = cleanHtml(obj.obj("status")?.str("text").orEmpty()).take(28)
+                    list += InboxNotification(
+                        id = obj.long("id") ?: System.nanoTime(),
+                        type = "赞",
+                        user = name,
+                        avatarChar = name.firstOrNull()?.toString() ?: "赞",
+                        avatarStart = Color(0xFFF43F5E),
+                        avatarEnd = Color(0xFFFB923C),
+                        avatarUrl = fixUrl(user?.str("profile_image_url").orEmpty()).ifBlank { null },
+                        text = if (statusText.isNotBlank()) "赞了你的微博「$statusText」" else "赞了你的微博",
+                        time = formatCreatedAt(obj.str("created_at").orEmpty()),
+                        unread = false
+                    )
+                }
+            list
+        }
+    }
+
+    /** Fetch real Direct Message conversation list */
+    suspend fun fetchDirectMessageThreads(cookie: String, xsrf: String): Result<List<ChatThread>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val root = executeJson(buildRequest("https://m.weibo.cn/message/msglist?page=1", cookie, xsrf).get().build())
+                ?: return@runCatching emptyList()
+            val arr = root.obj("data")?.arr("data") ?: root.arr("data") ?: return@runCatching emptyList()
+            arr.mapNotNull { el ->
+                val obj = el.asObj() ?: return@mapNotNull null
+                val user = obj.obj("user") ?: obj.obj("target_user") ?: obj.obj("sender") ?: return@mapNotNull null
+                val uid = user.str("id") ?: user.long("id")?.toString() ?: return@mapNotNull null
+                val name = user.str("screen_name") ?: "微博用户"
+                val rawAvatar = user.str("avatar_hd")
+                    ?: user.str("profile_image_url")
+                    ?: user.str("avatar_large")
+                    ?: user.str("profile_img")
+                    ?: ""
+                val preview = cleanHtml(obj.str("text").orEmpty()).ifBlank { "[消息]" }
+                val time = formatCreatedAt(obj.str("created_at").orEmpty())
+                ChatThread(
+                    id = uid,
+                    uid = uid,
+                    user = name,
+                    status = "微博私信",
+                    avatarChar = name.firstOrNull()?.toString() ?: "信",
+                    avatarStart = Color(0xFF4F46E5),
+                    avatarEnd = Color(0xFF06B6D4),
+                    avatarUrl = fixUrl(rawAvatar).ifBlank { null },
+                    unread = obj.int("unread_count") ?: 0,
+                    lastTime = time,
+                    messages = listOf(
+                        ChatMessage(
+                            id = obj.long("id") ?: System.nanoTime(),
+                            fromMe = false,
+                            text = preview,
+                            time = time
+                        )
+                    )
+                )
+            }
+        }
+    }
+
+    /** Fetch full user profile detail by UID */
+    suspend fun fetchUserDetail(cookie: String, xsrf: String, uid: String): Result<WeiboUserDetail> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://m.weibo.cn/api/container/getIndex?type=uid&value=$uid"
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build()) ?: error("获取用户主页失败")
+            val u = root.obj("data")?.obj("userInfo") ?: error("用户信息不存在")
+            val genderCode = u.str("gender").orEmpty()
+            val genderStr = when (genderCode) {
+                "m" -> "男"
+                "f" -> "女"
+                else -> "保密"
+            }
+            val resolvedUid = u.str("id") ?: u.long("id")?.toString() ?: uid
+            val (isLive, liveUrl) = parseLiveInfo(u, null, resolvedUid)
+            WeiboUserDetail(
+                uid = resolvedUid,
+                screenName = u.str("screen_name") ?: "微博用户",
+                avatarUrl = fixUrl(u.str("avatar_hd") ?: u.str("profile_image_url").orEmpty()).ifBlank { null },
+                coverUrl = fixUrl(u.str("cover_image_phone").orEmpty()).ifBlank { null },
+                description = u.str("description").orEmpty(),
+                verifiedReason = u.str("verified_reason").orEmpty(),
+                verifiedBadge = parseVerifiedBadge(u),
+                vipLevel = u.int("mbrank") ?: 0,
+                isSvip = (u.int("mbtype") ?: 0) >= 12,
+                following = u.bool("following") ?: false,
+                followCount = u.int("follow_count") ?: 0,
+                followersCount = u.int("followers_count") ?: 0,
+                statusesCount = u.int("statuses_count") ?: 0,
+                gender = genderStr,
+                location = u.str("location").orEmpty().ifBlank { "未知" },
+                isLive = isLive,
+                liveRoomUrl = liveUrl
+            )
+        }
+    }
+
+    /** Follow a Weibo user */
+    suspend fun followUser(cookie: String, xsrf: String, uid: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (uid.isBlank()) error("缺少博主 UID")
+            val form = FormBody.Builder()
+                .add("uid", uid)
+                .add("st", xsrf)
+                .build()
+            val req = buildRequest("https://m.weibo.cn/api/friendships/create", cookie, xsrf)
+                .post(form)
+                .build()
+            val resp = executeJson(req) ?: error("关注请求失败")
+            if ((resp.int("ok") ?: 0) != 1) {
+                error(resp.str("msg") ?: "关注失败")
+            }
+        }
+    }
+
+    /** Unfollow a Weibo user */
+    suspend fun unfollowUser(cookie: String, xsrf: String, uid: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (uid.isBlank()) error("缺少博主 UID")
+            val form = FormBody.Builder()
+                .add("uid", uid)
+                .add("st", xsrf)
+                .build()
+            val req = buildRequest("https://m.weibo.cn/api/friendships/destory", cookie, xsrf)
+                .post(form)
+                .build()
+            val resp = executeJson(req) ?: error("取消关注请求失败")
+            if ((resp.int("ok") ?: 0) != 1) {
+                error(resp.str("msg") ?: "取消关注失败")
+            }
+        }
+    }
+
+    /** Fetch real messages inside a DM conversation */
+    suspend fun fetchChatMessages(cookie: String, xsrf: String, peerUid: String, myUid: String): Result<List<ChatMessage>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val root = executeJson(buildRequest("https://m.weibo.cn/message/msg?uid=$peerUid&page=1", cookie, xsrf).get().build())
+                ?: error("获取私信记录失败")
+            val arr = root.obj("data")?.arr("msgs") ?: root.obj("data")?.arr("data") ?: emptyList()
+            arr.mapNotNull { el ->
+                val obj = el.asObj() ?: return@mapNotNull null
+                val senderId = obj.str("sender_id") ?: obj.long("sender_id")?.toString().orEmpty()
+                ChatMessage(
+                    id = obj.long("id") ?: System.nanoTime(),
+                    fromMe = senderId == myUid,
+                    text = cleanHtml(obj.str("text").orEmpty()),
+                    time = formatCreatedAt(obj.str("created_at").orEmpty()),
+                    read = true
+                )
+            }.reversed()
+        }
+    }
+
+    /** Send a real DM message */
+    suspend fun sendDirectMessage(cookie: String, xsrf: String, peerUid: String, content: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val form = FormBody.Builder()
+                .add("uid", peerUid)
+                .add("content", content)
+                .add("st", xsrf)
+                .build()
+            val req = buildRequest("https://m.weibo.cn/message/send", cookie, xsrf)
+                .post(form)
+                .build()
+            val resp = executeJson(req) ?: error("发送私信失败")
+            if ((resp.int("ok") ?: 0) != 1) {
+                error(resp.str("msg") ?: "私信发送失败，可能受对方隐私限制")
+            }
+        }
+    }
+
+    private fun parseStatusToPost(mblog: JsonObject): WeiboPost? {
+        val mid = mblog.str("id") ?: mblog.str("mid") ?: return null
+        val user = mblog.obj("user")
+        val authorUid = user?.str("id") ?: user?.long("id")?.toString().orEmpty()
+        val author = user?.str("screen_name") ?: "微博用户"
+        val avatarUrl = fixUrl(
+            user?.str("avatar_hd")
+                ?: user?.str("profile_image_url")
+                ?: user?.str("avatar_large")
+                ?: ""
+        )
+        val verified = user?.bool("verified") ?: false
+        val verifiedBadge = parseVerifiedBadge(user)
+        val vipLevel = user?.int("mbrank") ?: 0
+        val isSvip = (user?.int("mbtype") ?: 0) >= 12
+        val text = cleanHtml(mblog.str("raw_text") ?: mblog.str("text").orEmpty())
+        val source = cleanHtml(mblog.str("source").orEmpty()).ifBlank { "微博客户端" }
+        val created = formatCreatedAt(mblog.str("created_at").orEmpty())
+
+        // Pictures
+        val pics = mblog.arr("pics").orEmpty().mapIndexedNotNull { idx, pEl ->
+            val pObj = pEl.asObj() ?: return@mapIndexedNotNull null
+            val smallUrl = fixUrl(pObj.str("url").orEmpty())
+            val largeUrl = fixUrl(pObj.obj("large")?.str("url") ?: smallUrl)
+            if (smallUrl.isBlank()) return@mapIndexedNotNull null
+            val geo = pObj.obj("geo")
+            val w = geo?.int("width") ?: 0
+            val h = geo?.int("height") ?: 0
+            val badge = when {
+                largeUrl.endsWith(".gif", ignoreCase = true) -> "GIF"
+                h > 0 && w > 0 && h > w * 2.2 -> "长图"
+                else -> ""
+            }
+            MediaArt(
+                title = "图片 ${idx + 1}",
+                exif = if (w > 0 && h > 0) "${w} × ${h} · 原图" else "高清原图",
+                badge = badge,
+                imageUrl = smallUrl,
+                largeImageUrl = largeUrl
+            )
+        }
+
+        // Video or Article from page_info
+        var videoMeta: VideoMeta? = null
+        var articleCard: ArticleCard? = null
+        val pageInfo = mblog.obj("page_info")
+        if (pageInfo != null) {
+            val type = pageInfo.str("type").orEmpty()
+            if (type == "video") {
+                val mediaInfo = pageInfo.obj("media_info")
+                val streamUrl = fixUrl(
+                    mediaInfo?.str("mp4_720p_mp4")
+                        ?: mediaInfo?.str("mp4_hd_url")
+                        ?: mediaInfo?.str("stream_url_hd")
+                        ?: mediaInfo?.str("stream_url")
+                        ?: ""
+                )
+                val coverUrl = fixUrl(pageInfo.obj("page_pic")?.str("url").orEmpty())
+                val durationSec = mediaInfo?.int("duration") ?: 0
+                val durationStr = if (durationSec > 0) "%02d:%02d".format(durationSec / 60, durationSec % 60) else "视频"
+                videoMeta = VideoMeta(
+                    title = pageInfo.str("title") ?: pageInfo.str("content1") ?: "微博视频",
+                    duration = durationStr,
+                    views = pageInfo.str("content2").orEmpty().ifBlank { "高清播放" },
+                    coverUrl = coverUrl.ifBlank { null },
+                    streamUrl = streamUrl.ifBlank { null }
+                )
+            } else if (type == "article") {
+                articleCard = ArticleCard(
+                    tag = "头条文章",
+                    title = pageInfo.str("page_title") ?: pageInfo.str("title") ?: "查看全文",
+                    summary = pageInfo.str("content1").orEmpty(),
+                    url = pageInfo.str("page_url")
+                )
+            }
+        }
+
+        // Retweeted quote
+        val retweet = mblog.obj("retweeted_status")
+        val quote = retweet?.let { rt ->
+            val rtAuthor = rt.obj("user")?.str("screen_name") ?: "原博主"
+            QuotePost(
+                author = "@$rtAuthor",
+                time = formatCreatedAt(rt.str("created_at").orEmpty()),
+                text = cleanHtml(rt.str("raw_text") ?: rt.str("text").orEmpty())
+            )
+        }
+
+        val (isLive, liveRoomUrl) = parseLiveInfo(user, pageInfo, authorUid)
+
+        return WeiboPost(
+            id = mid.toLongOrNull() ?: mid.hashCode().toLong(),
+            rawMid = mid,
+            authorUid = authorUid,
+            author = author,
+            avatarChar = author.firstOrNull()?.toString() ?: "微",
+            avatarStart = Color(0xFF4F46E5),
+            avatarEnd = Color(0xFF06B6D4),
+            avatarUrl = avatarUrl.ifBlank { null },
+            verified = verified,
+            verifiedBadge = verifiedBadge,
+            vipLevel = vipLevel,
+            isSvip = isSvip,
+            isLive = isLive,
+            liveRoomUrl = liveRoomUrl,
+            time = created,
+            source = source,
+            text = text,
+            mediaArts = pics,
+            videoMeta = videoMeta,
+            articleCard = articleCard,
+            quote = quote,
+            likes = mblog.int("attitudes_count") ?: 0,
+            reposts = mblog.int("reposts_count") ?: 0,
+            commentsCount = mblog.int("comments_count") ?: 0,
+            liked = mblog.bool("favorited") ?: false
+        )
+    }
+
+    private fun parseLiveInfo(user: JsonObject?, pageInfo: JsonObject?, uid: String): Pair<Boolean, String?> {
+        val userLiveStatus = (user?.int("live_status") ?: 0) == 1
+        val userIsLive = user?.bool("is_live") == true
+        val pageType = pageInfo?.str("type").orEmpty()
+        val pageIsLive = pageType.equals("live", ignoreCase = true) || pageType.equals("wblive", ignoreCase = true)
+        val live = userLiveStatus || userIsLive || pageIsLive
+        if (!live) return false to null
+
+        val rawUrl = user?.str("live_url")
+            ?: pageInfo?.str("page_url")
+            ?: pageInfo?.obj("media_info")?.str("live_url")
+            ?: if (uid.isNotBlank()) "https://m.weibo.cn/u/$uid" else "https://m.weibo.cn/"
+        return true to fixUrl(rawUrl)
+    }
+
+    private fun parseVerifiedBadge(user: JsonObject?): VerifiedBadgeType {
+        if (user == null) return VerifiedBadgeType.NONE
+        val verified = user.bool("verified") ?: false
+        if (!verified) return VerifiedBadgeType.NONE
+        val vType = user.int("verified_type") ?: -1
+        val vExt = user.int("verified_type_ext") ?: 0
+        return when {
+            vType in 1..7 -> VerifiedBadgeType.BLUE_V
+            vType == 0 && vExt == 1 -> VerifiedBadgeType.RED_V
+            vType == 0 -> VerifiedBadgeType.YELLOW_V
+            else -> VerifiedBadgeType.YELLOW_V
+        }
+    }
+
+    private fun cleanHtml(raw: String): String {
+        if (raw.isBlank()) return ""
+        val spaced = raw.replace("<br />", "\n").replace("<br/>", "\n").replace("<br>", "\n")
+        return Html.fromHtml(spaced, Html.FROM_HTML_MODE_LEGACY).toString().trim()
+    }
+
+    private fun fixUrl(raw: String): String {
+        val url = raw.split(";", ",").firstOrNull()?.trim().orEmpty()
+        return when {
+            url.startsWith("//") -> "https:$url"
+            url.startsWith("http://") -> url.replaceFirst("http://", "https://")
+            else -> url
+        }
+    }
+
+    private fun formatCreatedAt(raw: String): String {
+        if (raw.isBlank()) return "刚刚"
+        // Standard Weibo mobile format often returns "5分钟前", "昨天 18:20", or RFC date
+        if (raw.length <= 16 && !raw.contains("+0800")) return raw
+        val parts = raw.split(" ")
+        return if (parts.size >= 4) "${parts[1]} ${parts[2]} ${parts[3].take(5)}" else raw
+    }
+
+    private fun formatHeat(raw: String): String {
+        val num = raw.filter { it.isDigit() }.toLongOrNull() ?: return raw.ifBlank { "热议" }
+        return if (num >= 10000) String.format("%.1f 万", num / 10000.0) else num.toString()
+    }
+
+    private fun extractCookieValue(cookie: String, key: String): String? {
+        return cookie.split(";")
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("$key=") }
+            ?.substringAfter("=")
+    }
+
+    // Safe JSON helpers
+    private fun JsonElement.asObj(): JsonObject? = this as? JsonObject
+    private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+    private fun JsonObject.arr(key: String): JsonArray? = this[key] as? JsonArray
+    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+    private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+    private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
+}

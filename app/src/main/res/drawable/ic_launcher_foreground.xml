@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Upper luminous fluid ripple ("微澜") -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M28,53 C36,39 45,39 54,53 C63,67 72,67 80,53"
+        android:strokeWidth="6.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Lower translucent harmonic wave -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33,66 C40,56 47,56 54,66 C61,76 68,76 75,66"
+        android:strokeWidth="4.6"
+        android:strokeColor="#A8FFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Minimalist pulse dot (signal / spark) -->
+    <path
+        android:fillColor="#FFFFE4E6"
+        android:pathData="M67,37m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+</vector>

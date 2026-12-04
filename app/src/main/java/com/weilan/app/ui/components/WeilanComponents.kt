@@ -1,0 +1,728 @@
+package com.weilan.app.ui.components
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.weilan.app.data.ArtScene
+import com.weilan.app.data.MediaArt
+import com.weilan.app.data.VerifiedBadgeType
+import com.weilan.app.data.WeiboPost
+import com.weilan.app.ui.theme.FeedLayoutStyle
+import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.LocalWeilanPrefs
+
+private val TOPIC_OR_MENTION_REGEX = Regex("(#[^#]+#|@[^\\s]+)")
+
+@Composable
+fun WeiboNetworkImage(
+    url: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
+) {
+    val context = LocalContext.current
+    AsyncImage(
+        model = ImageRequest.Builder(context)
+            .data(url)
+            .addHeader("Referer", "https://m.weibo.cn/")
+            .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
+            .crossfade(true)
+            .build(),
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun GradientAvatar(
+    char: String,
+    startColor: Color,
+    endColor: Color,
+    size: Dp = 38.dp,
+    cornerRadius: Dp? = null,
+    avatarUrl: String? = null,
+    isLive: Boolean = false
+) {
+    val shape = if (cornerRadius != null) RoundedCornerShape(cornerRadius) else CircleShape
+    val liveBrush = Brush.linearGradient(listOf(Color(0xFFFF2D55), Color(0xFFFF6B35)))
+
+    Box(contentAlignment = Alignment.Center) {
+        if (isLive) {
+            val infiniteTransition = rememberInfiniteTransition(label = "livePulse")
+            val ringScale by infiniteTransition.animateFloat(
+                initialValue = 1.0f,
+                targetValue = 1.16f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1000),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "liveRingScale"
+            )
+            Box(
+                modifier = Modifier
+                    .size(size + 5.dp)
+                    .scale(ringScale)
+                    .border(2.dp, liveBrush, shape)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(Brush.linearGradient(listOf(startColor, endColor)))
+                .let { if (isLive) it.border(1.8.dp, liveBrush, shape) else it },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = char,
+                color = Color.White,
+                fontSize = (size.value * 0.38f).sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (!avatarUrl.isNullOrBlank()) {
+                WeiboNetworkImage(
+                    url = avatarUrl,
+                    contentDescription = char,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        if (isLive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(liveBrush)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "直播中",
+                    color = Color.White,
+                    fontSize = 7.5.sp,
+                    lineHeight = 9.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun UserBadgesRow(
+    verifiedBadge: VerifiedBadgeType,
+    vipLevel: Int,
+    isSvip: Boolean
+) {
+    if (verifiedBadge != VerifiedBadgeType.NONE) {
+        val badgeColor = when (verifiedBadge) {
+            VerifiedBadgeType.RED_V -> Color(0xFFEF4444)
+            VerifiedBadgeType.BLUE_V -> Color(0xFF2563EB)
+            VerifiedBadgeType.YELLOW_V -> Color(0xFFF59E0B)
+            VerifiedBadgeType.NONE -> Color.Transparent
+        }
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.Rounded.Verified,
+            contentDescription = "认证标识",
+            tint = badgeColor,
+            modifier = Modifier.size(14.5.dp)
+        )
+    }
+    if (vipLevel > 0) {
+        val bgColor = if (isSvip) Color(0x26EF4444) else Color(0x26F59E0B)
+        val txtColor = if (isSvip) Color(0xFFEF4444) else Color(0xFFD97706)
+        Spacer(Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(5.dp))
+                .background(bgColor)
+                .padding(horizontal = 4.5.dp, vertical = 0.5.dp)
+        ) {
+            Text(
+                text = if (isSvip) "SVIP$vipLevel" else "VIP$vipLevel",
+                color = txtColor,
+                fontSize = 9.sp,
+                lineHeight = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+fun RichWeiboText(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalWeilanColors.current
+    val prefs = LocalWeilanPrefs.current
+    val annotated = buildAnnotatedString {
+        var lastIndex = 0
+        for (match in TOPIC_OR_MENTION_REGEX.findAll(text)) {
+            if (match.range.first > lastIndex) {
+                append(text.substring(lastIndex, match.range.first))
+            }
+            withStyle(SpanStyle(color = colors.accentText, fontWeight = FontWeight.Medium)) {
+                append(match.value)
+            }
+            lastIndex = match.range.last + 1
+        }
+        if (lastIndex < text.length) {
+            append(text.substring(lastIndex))
+        }
+    }
+
+    Text(
+        text = annotated,
+        color = colors.textPrimary,
+        fontSize = prefs.fontScale.bodySize,
+        lineHeight = prefs.fontScale.bodyLineHeight,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun MediaArtTile(
+    art: MediaArt,
+    modifier: Modifier = Modifier,
+    showBadge: Boolean = true,
+    preferLarge: Boolean = false,
+    contentScale: ContentScale = ContentScale.Crop,
+    onClick: (() -> Unit)? = null
+) {
+    val targetUrl = if (preferLarge) (art.largeImageUrl ?: art.imageUrl) else (art.imageUrl ?: art.largeImageUrl)
+    Box(
+        modifier = modifier
+            .background(Brush.linearGradient(listOf(art.startColor, art.midColor, art.endColor)))
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+    ) {
+        if (!targetUrl.isNullOrBlank()) {
+            WeiboNetworkImage(
+                url = targetUrl,
+                contentDescription = art.title,
+                contentScale = contentScale,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            when (art.scene) {
+                ArtScene.SUNSET -> {
+                    drawCircle(
+                        color = Color(0xDDFEF08A),
+                        radius = minOf(w, h) * 0.16f,
+                        center = Offset(w * 0.72f, h * 0.34f)
+                    )
+                    val path = Path().apply {
+                        moveTo(0f, h * 0.66f)
+                        quadraticTo(w * 0.35f, h * 0.56f, w * 0.65f, h * 0.68f)
+                        lineTo(w, h * 0.62f)
+                        lineTo(w, h)
+                        lineTo(0f, h)
+                        close()
+                    }
+                    drawPath(path, color = Color(0x880F172A))
+                }
+                ArtScene.WAVE -> {
+                    drawCircle(
+                        color = Color(0xAAE0F2FE),
+                        radius = minOf(w, h) * 0.08f,
+                        center = Offset(w * 0.28f, h * 0.28f)
+                    )
+                    val path = Path().apply {
+                        moveTo(0f, h * 0.68f)
+                        quadraticTo(w * 0.5f, h * 0.50f, w, h * 0.65f)
+                        lineTo(w, h)
+                        lineTo(0f, h)
+                        close()
+                    }
+                    drawPath(path, color = Color(0x75020617))
+                }
+                ArtScene.CITY -> {
+                    drawRect(Color(0x880F172A), Offset(w * 0.10f, h * 0.45f), androidx.compose.ui.geometry.Size(w * 0.14f, h * 0.55f))
+                    drawRect(Color(0x990F172A), Offset(w * 0.28f, h * 0.30f), androidx.compose.ui.geometry.Size(w * 0.18f, h * 0.70f))
+                    drawRect(Color(0x800F172A), Offset(w * 0.50f, h * 0.52f), androidx.compose.ui.geometry.Size(w * 0.16f, h * 0.48f))
+                    drawRect(Color(0x900F172A), Offset(w * 0.70f, h * 0.38f), androidx.compose.ui.geometry.Size(w * 0.20f, h * 0.62f))
+                }
+                ArtScene.MOUNTAIN -> {
+                    val p1 = Path().apply {
+                        moveTo(0f, h)
+                        lineTo(w * 0.35f, h * 0.40f)
+                        lineTo(w * 0.72f, h)
+                        close()
+                    }
+                    val p2 = Path().apply {
+                        moveTo(w * 0.38f, h)
+                        lineTo(w * 0.74f, h * 0.32f)
+                        lineTo(w, h)
+                        close()
+                    }
+                    drawPath(p1, color = Color(0x88042F2E))
+                    drawPath(p2, color = Color(0x770F172A))
+                }
+                ArtScene.ARCH -> {
+                    val beam = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(w * 0.65f, 0f)
+                        lineTo(w * 0.38f, h)
+                        lineTo(0f, h)
+                        close()
+                    }
+                    drawPath(beam, color = Color(0x28FFFFFF))
+                    drawRect(Color(0x3809090B), Offset(w * 0.72f, h * 0.16f), androidx.compose.ui.geometry.Size(w * 0.28f, h * 0.84f))
+                }
+            }
+        }
+        }
+        if (showBadge && art.badge.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x80000000))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = art.badge,
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.4.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BentoMediaGrid(
+    mediaArts: List<MediaArt>,
+    onImageClick: (Int) -> Unit
+) {
+    if (mediaArts.isEmpty()) return
+    val outerShape = RoundedCornerShape(16.dp)
+    when {
+        mediaArts.size == 1 -> {
+            MediaArtTile(
+                art = mediaArts[0],
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(190.dp)
+                    .clip(outerShape),
+                onClick = { onImageClick(0) }
+            )
+        }
+        mediaArts.size == 2 || mediaArts.size == 4 -> {
+            val rows = mediaArts.chunked(2)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(outerShape),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                rows.forEachIndexed { rIdx, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        row.forEachIndexed { cIdx, art ->
+                            val index = rIdx * 2 + cIdx
+                            MediaArtTile(
+                                art = art,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(if (mediaArts.size == 2) 0.95f else 1.15f),
+                                onClick = { onImageClick(index) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        else -> {
+            val rows = mediaArts.take(9).chunked(3)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(outerShape),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                rows.forEachIndexed { rIdx, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        row.forEachIndexed { cIdx, art ->
+                            val index = rIdx * 3 + cIdx
+                            MediaArtTile(
+                                art = art,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f),
+                                onClick = { onImageClick(index) }
+                            )
+                        }
+                        repeat(3 - row.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WeiboPostCard(
+    post: WeiboPost,
+    onPostClick: () -> Unit,
+    onAvatarClick: () -> Unit = {},
+    onImageClick: (Int) -> Unit,
+    onVideoClick: () -> Unit,
+    onLikeClick: () -> Unit,
+    onRepostClick: () -> Unit,
+    onBookmarkClick: () -> Unit,
+    onMoreClick: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    val prefs = LocalWeilanPrefs.current
+    val isCard = prefs.layoutStyle == FeedLayoutStyle.CARD
+
+    val content: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onPostClick)
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+        ) {
+            // Author Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(modifier = Modifier.clickable(onClick = onAvatarClick)) {
+                        GradientAvatar(
+                            char = post.avatarChar,
+                            startColor = post.avatarStart,
+                            endColor = post.avatarEnd,
+                            size = 38.dp,
+                            avatarUrl = post.avatarUrl,
+                            isLive = post.isLive
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = post.author,
+                                color = colors.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            UserBadgesRow(
+                                verifiedBadge = post.verifiedBadge,
+                                vipLevel = post.vipLevel,
+                                isSvip = post.isSvip
+                            )
+                        }
+                        Text(
+                            text = "${post.time} · ${post.source}",
+                            color = colors.textTertiary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "更多",
+                    tint = colors.textTertiary,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onMoreClick)
+                        .padding(4.dp)
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            RichWeiboText(text = post.text)
+
+            // Media Grid
+            if (post.mediaArts.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                BentoMediaGrid(mediaArts = post.mediaArts, onImageClick = onImageClick)
+            }
+
+            // Video Preview Card
+            post.videoMeta?.let { video ->
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Brush.linearGradient(listOf(video.startColor, video.endColor)))
+                        .clickable(onClick = onVideoClick)
+                ) {
+                    if (!video.coverUrl.isNullOrBlank()) {
+                        WeiboNetworkImage(
+                            url = video.coverUrl,
+                            contentDescription = video.title,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x78000000))
+                            .border(1.dp, Color(0x44FFFFFF), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "播放视频",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000))))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = video.title,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x88000000))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(video.duration, color = Color.White, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+
+            // Deep Article Preview Card
+            post.articleCard?.let { article ->
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surface2)
+                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(article.tag, color = colors.accentText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(article.title, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(article.summary, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+                }
+            }
+
+            // Tonal Nested Quote Card
+            post.quote?.let { quote ->
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surface2)
+                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(quote.author, color = colors.accentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(quote.time, color = colors.textTertiary, fontSize = 11.sp)
+                    }
+                    Text(quote.text, color = colors.textSecondary, fontSize = 12.5.sp, lineHeight = 19.sp)
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Minimal Action Row
+            val likeScale by animateFloatAsState(
+                targetValue = if (post.liked) 1.15f else 1.0f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                label = "likeScale"
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onPostClick)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Outlined.ChatBubbleOutline, "评论", tint = colors.textTertiary, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("${post.commentsCount}", color = colors.textTertiary, fontSize = 12.sp)
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onRepostClick)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Rounded.Repeat, "转发", tint = colors.textTertiary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("${post.reposts}", color = colors.textTertiary, fontSize = 12.sp)
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onLikeClick)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (post.liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = "赞",
+                        tint = if (post.liked) colors.accent else colors.textTertiary,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .scale(likeScale)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "${post.likes}",
+                        color = if (post.liked) colors.accent else colors.textTertiary,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Icon(
+                    imageVector = if (post.bookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                    contentDescription = "收藏",
+                    tint = if (post.bookmarked) colors.accent else colors.textTertiary,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onBookmarkClick)
+                        .padding(5.dp)
+                )
+            }
+        }
+    }
+
+    if (isCard) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.border)
+        ) {
+            content()
+        }
+    } else {
+        Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
+            content()
+            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+        }
+    }
+}

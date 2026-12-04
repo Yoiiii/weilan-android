@@ -1,0 +1,288 @@
+package com.weilan.app.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.weilan.app.ui.FeedFilter
+import com.weilan.app.ui.FeedSegment
+import com.weilan.app.ui.WeilanUiState
+import com.weilan.app.ui.WeilanViewModel
+import com.weilan.app.ui.components.WeiboPostCard
+import com.weilan.app.ui.theme.LocalWeilanColors
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    state: WeilanUiState,
+    viewModel: WeilanViewModel
+) {
+    val colors = LocalWeilanColors.current
+    var filterMenuExpanded by remember { mutableStateOf(false) }
+    val isFiltered = state.feedFilter != FeedFilter.ALL
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(state.homeScrollToTopSignal) {
+        if (state.homeScrollToTopSignal > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+    ) {
+        // Glass-tinted Top Bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.glass)
+                .statusBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Segmented Pill Switcher
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.surface2)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    FeedSegment.entries.forEach { seg ->
+                        val selected = state.feedSegment == seg
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (selected) colors.surface else colors.surface2)
+                                .clickable { viewModel.selectFeedSegment(seg) }
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = seg.label,
+                                color = if (selected) colors.textPrimary else colors.textSecondary,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                // Minimal 3-bar Circular Filter Icon Button (v1 style)
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(if (isFiltered) colors.accentSoft else colors.surface2)
+                            .clickable { filterMenuExpanded = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FilterList,
+                            contentDescription = "信息流筛选",
+                            tint = if (isFiltered) colors.accent else colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        if (isFiltered) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accent)
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = filterMenuExpanded,
+                        onDismissRequest = { filterMenuExpanded = false },
+                        containerColor = colors.surface,
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        FeedFilter.entries.forEach { filter ->
+                            val active = state.feedFilter == filter
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = filter.label,
+                                            color = if (active) colors.accentText else colors.textPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = filter.desc,
+                                            color = colors.textTertiary,
+                                            fontSize = 10.5.sp
+                                        )
+                                    }
+                                },
+                                trailingIcon = if (active) {
+                                    {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    viewModel.selectFeedFilter(filter)
+                                    filterMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.7.dp, color = colors.border)
+        }
+
+        // Feed List with Pull-to-Refresh
+        if (!state.isLoggedIn) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("欢迎使用微澜", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("登录你的微博账号即可同步真实关注时间线", color = colors.textTertiary, fontSize = 13.sp)
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.accent)
+                            .clickable { viewModel.openLoginScreen() }
+                            .padding(horizontal = 22.dp, vertical = 10.dp)
+                    ) {
+                        Text("登录微博账号", color = colors.accentOn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            return
+        }
+
+        val posts = state.filteredPosts
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshingFeed,
+            onRefresh = { viewModel.refreshTimeline() },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 112.dp)
+            ) {
+                if (posts.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (state.isRefreshingFeed) "正在加载关注时间线…" else "当前筛选或屏蔽条件下暂无微博，下拉可刷新",
+                                color = colors.textTertiary,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                } else {
+                    items(posts, key = { it.id }) { post ->
+                        WeiboPostCard(
+                            post = post,
+                            onPostClick = { viewModel.openDetail(post.id) },
+                            onAvatarClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
+                            onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
+                            onVideoClick = { viewModel.openVideo(post.id) },
+                            onLikeClick = { viewModel.toggleLike(post.id) },
+                            onRepostClick = { viewModel.repost(post.id) },
+                            onBookmarkClick = { viewModel.toggleBookmark(post.id) },
+                            onMoreClick = { viewModel.openPostMenu(post.id) }
+                        )
+                    }
+                }
+
+                if (!state.nextMaxId.isNullOrBlank()) {
+                    item(key = "load-more") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.border),
+                                modifier = Modifier.clickable(enabled = !state.isLoadingMore) {
+                                    viewModel.loadMoreTimeline()
+                                }
+                            ) {
+                                Text(
+                                    text = if (state.isLoadingMore) "正在加载更多…" else "加载更多微博",
+                                    color = colors.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
