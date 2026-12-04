@@ -1,5 +1,7 @@
 package com.weilan.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +68,7 @@ fun ProfileScreen(
 ) {
     val colors = LocalWeilanColors.current
     val prefs = LocalWeilanPrefs.current
+    val context = LocalContext.current
     var showKeywordsDialog by remember { mutableStateOf(false) }
 
     val session = state.session
@@ -95,13 +100,28 @@ fun ProfileScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("个人主页", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Box(
+                Row(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(colors.surface2)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .clickable {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/Yoiiii/weilan-android")
+                            )
+                            context.startActivity(intent)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text("Weilan V${BuildConfig.VERSION_NAME}", color = colors.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInNew,
+                        contentDescription = "访问源码仓库",
+                        tint = colors.textTertiary,
+                        modifier = Modifier.size(12.dp)
+                    )
                 }
             }
             HorizontalDivider(thickness = 0.7.dp, color = colors.border)
