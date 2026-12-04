@@ -54,6 +54,7 @@ import com.weilan.app.data.ChatThread
 import com.weilan.app.ui.WeilanUiState
 import com.weilan.app.ui.WeilanViewModel
 import com.weilan.app.ui.components.GradientAvatar
+import com.weilan.app.ui.components.UserBadgesRow
 import com.weilan.app.ui.theme.LocalWeilanColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -195,15 +196,32 @@ fun InboxScreen(
                                     startColor = chat.avatarStart,
                                     endColor = chat.avatarEnd,
                                     size = 42.dp,
-                                    avatarUrl = chat.avatarUrl
+                                    avatarUrl = chat.avatarUrl,
+                                    isLive = chat.isLive
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(chat.user, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = chat.user,
+                                                color = colors.textPrimary,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            UserBadgesRow(chat.verifiedBadge, chat.vipLevel, chat.isSvip)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
                                         Text(chat.lastTime, color = colors.textTertiary, fontSize = 11.sp)
                                     }
                                     Spacer(Modifier.height(3.dp))
@@ -256,7 +274,8 @@ fun InboxScreen(
                                         startColor = item.avatarStart,
                                         endColor = item.avatarEnd,
                                         size = 38.dp,
-                                        avatarUrl = item.avatarUrl
+                                        avatarUrl = item.avatarUrl,
+                                        isLive = item.isLive
                                     )
                                     if (item.unread) {
                                         Box(
@@ -272,9 +291,25 @@ fun InboxScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(item.user, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = item.user,
+                                                color = colors.textPrimary,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            UserBadgesRow(item.verifiedBadge, item.vipLevel, item.isSvip)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
                                         Text(item.time, color = colors.textTertiary, fontSize = 10.5.sp)
                                     }
                                     Spacer(Modifier.height(4.dp))
@@ -346,11 +381,15 @@ fun ChatDetailScreen(
                     startColor = chat.avatarStart,
                     endColor = chat.avatarEnd,
                     size = 34.dp,
-                    avatarUrl = chat.avatarUrl
+                    avatarUrl = chat.avatarUrl,
+                    isLive = chat.isLive
                 )
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text(chat.user, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(chat.user, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        UserBadgesRow(chat.verifiedBadge, chat.vipLevel, chat.isSvip)
+                    }
                     Text(chat.status, color = colors.textTertiary, fontSize = 10.5.sp)
                 }
             }

@@ -30,6 +30,11 @@ data class TimelineResult(
     val nextMaxId: String?
 )
 
+data class HotSearchResult(
+    val items: List<HotSearchItem>,
+    val tabs: List<HotBoardTab>
+)
+
 class WeiboApiClient {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -146,17 +151,27 @@ class WeiboApiClient {
         }
     }
 
-    /** Fetch real-time Weibo Hot Search by board type (works even without login!) */
+    /** Fetch real-time Weibo Hot Search by exact containerId + parse dynamic tabsInfo from Weibo */
     suspend fun fetchHotSearch(
         cookie: String = "",
-        filterType: String = "realtimehot"
-    ): Result<List<HotSearchItem>> = withContext(Dispatchers.IO) {
+        containerId: String = "106003type=25&t=3&disable_hot=1&filter_type=realtimehot"
+    ): Result<HotSearchResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val encodedFilter = URLEncoder.encode(filterType, "UTF-8")
-            val url = "https://m.weibo.cn/api/container/getIndex?containerid=106003type%3D25%26t%3D3%26disable_hot%3D1%26filter_type%3D$encodedFilter"
+            val encodedCid = URLEncoder.encode(containerId, "UTF-8")
+            val url = "https://m.weibo.cn/api/container/getIndex?containerid=$encodedCid"
             val root = executeJson(buildRequest(url, cookie).get().build())
                 ?: error("获取实时热搜失败")
-            val cards = root.obj("data")?.arr("cards").orEmpty()
+            val dataObj = root.obj("data")
+
+            // Parse real Weibo tabsInfo if returned by server
+            val dynamicTabs = dataObj?.obj("tabsInfo")?.arr("tabs").orEmpty().mapNotNull { tEl ->
+                val tObj = tEl.asObj() ?: return@mapNotNull null
+                val title = tObj.str("title")?.trim().orEmpty()
+                val cid = tObj.str("containerid")?.trim().orEmpty()
+                if (title.isNotBlank() && cid.isNotBlank()) HotBoardTab(title, cid) else null
+            }
+
+            val cards = dataObj?.arr("cards").orEmpty()
             val items = mutableListOf<HotSearchItem>()
             var rankCounter = 1
             for (cardEl in cards) {
@@ -166,7 +181,6 @@ class WeiboApiClient {
                     val title = entry.str("desc")?.trim().orEmpty()
                     if (title.isBlank()) continue
                     val extr = entry.str("desc_extr").orEmpty()
-                    // Skip pinned ads with no heat
                     if (extr.isBlank() && items.isNotEmpty()) continue
                     val iconUrl = entry.str("icon").orEmpty()
                     val tag = when {
@@ -186,12 +200,12 @@ class WeiboApiClient {
                         percent = pct,
                         scheme = entry.str("scheme")
                     )
-                    if (items.size >= 15) break
+                    if (items.size >= 20) break
                 }
-                if (items.size >= 15) break
+                if (items.size >= 20) break
             }
             if (items.isEmpty()) error("热搜列表为空")
-            items
+            HotSearchResult(items = items, tabs = dynamicTabs)
         }
     }
 
@@ -404,63 +418,53 @@ class WeiboApiClient {
     suspend fun fetchInboxNotifications(cookie: String, xsrf: String): Result<List<InboxNotification>> = withContext(Dispatchers.IO) {
         runCatching {
             val list = mutableListOf<InboxNotification>()
+            fun parseUserNotif(obj: JsonObject, type: String, defaultChar: String, c1: Color, c2: Color, text: String): InboxNotification {
+                val user = obj.obj("user")
+                val name = user?.str("screen_name") ?: "微博用户"
+                val rawAvatar = user?.str("avatar_hd")
+                    ?: user?.str("profile_image_url")
+                    ?: user?.str("avatar_large")
+                    ?: ""
+                val (isLive, _) = parseLiveInfo(user, null, user?.str("id").orEmpty())
+                return InboxNotification(
+                    id = obj.long("id") ?: System.nanoTime(),
+                    type = type,
+                    user = name,
+                    avatarChar = name.firstOrNull()?.toString() ?: defaultChar,
+                    avatarStart = c1,
+                    avatarEnd = c2,
+                    avatarUrl = fixUrl(rawAvatar).ifBlank { null },
+                    verifiedBadge = parseVerifiedBadge(user),
+                    vipLevel = user?.int("mbrank") ?: 0,
+                    isSvip = (user?.int("mbtype") ?: 0) >= 12,
+                    isLive = isLive,
+                    text = text,
+                    time = formatCreatedAt(obj.str("created_at").orEmpty()),
+                    unread = false
+                )
+            }
+
             // 1. Comments received
             executeJson(buildRequest("https://m.weibo.cn/message/cmt?page=1", cookie, xsrf).get().build())
                 ?.obj("data")?.arr("data")?.forEach { el ->
                     val obj = el.asObj() ?: return@forEach
-                    val user = obj.obj("user")
-                    val name = user?.str("screen_name") ?: "微博用户"
-                    list += InboxNotification(
-                        id = obj.long("id") ?: System.nanoTime(),
-                        type = "评论",
-                        user = name,
-                        avatarChar = name.firstOrNull()?.toString() ?: "评",
-                        avatarStart = Color(0xFFEC4899),
-                        avatarEnd = Color(0xFF8B5CF6),
-                        avatarUrl = fixUrl(user?.str("profile_image_url").orEmpty()).ifBlank { null },
-                        text = cleanHtml(obj.str("text").orEmpty()).ifBlank { "评论了你的微博" },
-                        time = formatCreatedAt(obj.str("created_at").orEmpty()),
-                        unread = false
-                    )
+                    val txt = cleanHtml(obj.str("text").orEmpty()).ifBlank { "评论了你的微博" }
+                    list += parseUserNotif(obj, "评论", "评", Color(0xFFEC4899), Color(0xFF8B5CF6), txt)
                 }
             // 2. Mentions (@我)
             executeJson(buildRequest("https://m.weibo.cn/message/mentions?page=1", cookie, xsrf).get().build())
                 ?.obj("data")?.arr("data")?.forEach { el ->
                     val obj = el.asObj() ?: return@forEach
-                    val user = obj.obj("user")
-                    val name = user?.str("screen_name") ?: "微博用户"
-                    list += InboxNotification(
-                        id = obj.long("id") ?: System.nanoTime(),
-                        type = "@我",
-                        user = name,
-                        avatarChar = name.firstOrNull()?.toString() ?: "@",
-                        avatarStart = Color(0xFF0EA5E9),
-                        avatarEnd = Color(0xFF22D3EE),
-                        avatarUrl = fixUrl(user?.str("profile_image_url").orEmpty()).ifBlank { null },
-                        text = cleanHtml(obj.str("text").orEmpty()).ifBlank { "在微博中提到了你" },
-                        time = formatCreatedAt(obj.str("created_at").orEmpty()),
-                        unread = false
-                    )
+                    val txt = cleanHtml(obj.str("text").orEmpty()).ifBlank { "在微博中提到了你" }
+                    list += parseUserNotif(obj, "@我", "@", Color(0xFF0EA5E9), Color(0xFF22D3EE), txt)
                 }
             // 3. Likes (赞)
             executeJson(buildRequest("https://m.weibo.cn/message/attitude?page=1", cookie, xsrf).get().build())
                 ?.obj("data")?.arr("data")?.forEach { el ->
                     val obj = el.asObj() ?: return@forEach
-                    val user = obj.obj("user")
-                    val name = user?.str("screen_name") ?: "微博用户"
                     val statusText = cleanHtml(obj.obj("status")?.str("text").orEmpty()).take(28)
-                    list += InboxNotification(
-                        id = obj.long("id") ?: System.nanoTime(),
-                        type = "赞",
-                        user = name,
-                        avatarChar = name.firstOrNull()?.toString() ?: "赞",
-                        avatarStart = Color(0xFFF43F5E),
-                        avatarEnd = Color(0xFFFB923C),
-                        avatarUrl = fixUrl(user?.str("profile_image_url").orEmpty()).ifBlank { null },
-                        text = if (statusText.isNotBlank()) "赞了你的微博「$statusText」" else "赞了你的微博",
-                        time = formatCreatedAt(obj.str("created_at").orEmpty()),
-                        unread = false
-                    )
+                    val txt = if (statusText.isNotBlank()) "赞了你的微博「$statusText」" else "赞了你的微博"
+                    list += parseUserNotif(obj, "赞", "赞", Color(0xFFF43F5E), Color(0xFFFB923C), txt)
                 }
             list
         }
@@ -482,6 +486,7 @@ class WeiboApiClient {
                     ?: user.str("avatar_large")
                     ?: user.str("profile_img")
                     ?: ""
+                val (isLive, _) = parseLiveInfo(user, null, uid)
                 val preview = cleanHtml(obj.str("text").orEmpty()).ifBlank { "[消息]" }
                 val time = formatCreatedAt(obj.str("created_at").orEmpty())
                 ChatThread(
@@ -493,6 +498,10 @@ class WeiboApiClient {
                     avatarStart = Color(0xFF4F46E5),
                     avatarEnd = Color(0xFF06B6D4),
                     avatarUrl = fixUrl(rawAvatar).ifBlank { null },
+                    verifiedBadge = parseVerifiedBadge(user),
+                    vipLevel = user.int("mbrank") ?: 0,
+                    isSvip = (user.int("mbtype") ?: 0) >= 12,
+                    isLive = isLive,
                     unread = obj.int("unread_count") ?: 0,
                     lastTime = time,
                     messages = listOf(

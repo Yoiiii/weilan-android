@@ -45,7 +45,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.weilan.app.ui.HotBoard
 import com.weilan.app.ui.WeilanUiState
 import com.weilan.app.ui.WeilanViewModel
 import com.weilan.app.ui.components.WeiboPostCard
@@ -205,16 +204,16 @@ fun DiscoverScreen(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            HotBoard.entries.forEach { board ->
-                                val selected = state.discoverBoard == board
+                            state.hotBoardTabs.forEach { board ->
+                                val selected = state.activeHotBoard.containerId == board.containerId
                                 Surface(
                                     shape = CircleShape,
                                     color = if (selected) colors.accent else colors.surface,
                                     border = if (selected) null else BorderStroke(1.dp, colors.border),
-                                    modifier = Modifier.clickable { viewModel.selectDiscoverBoard(board) }
+                                    modifier = Modifier.clickable { viewModel.selectHotBoardTab(board) }
                                 ) {
                                     Text(
-                                        text = board.label,
+                                        text = board.title,
                                         color = if (selected) colors.accentOn else colors.textSecondary,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Medium,
@@ -248,7 +247,7 @@ fun DiscoverScreen(
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            state.discoverBoard.label,
+                                            state.activeHotBoard.title,
                                             color = colors.textPrimary,
                                             fontSize = 14.5.sp,
                                             fontWeight = FontWeight.Bold

@@ -123,6 +123,10 @@ data class InboxNotification(
     val avatarStart: Color,
     val avatarEnd: Color,
     val avatarUrl: String? = null,
+    val verifiedBadge: VerifiedBadgeType = VerifiedBadgeType.NONE,
+    val vipLevel: Int = 0,
+    val isSvip: Boolean = false,
+    val isLive: Boolean = false,
     val text: String,
     val time: String,
     val unread: Boolean
@@ -145,9 +149,18 @@ data class ChatThread(
     val avatarStart: Color,
     val avatarEnd: Color,
     val avatarUrl: String? = null,
+    val verifiedBadge: VerifiedBadgeType = VerifiedBadgeType.NONE,
+    val vipLevel: Int = 0,
+    val isSvip: Boolean = false,
+    val isLive: Boolean = false,
     val unread: Int,
     val lastTime: String,
     val messages: List<ChatMessage>
+)
+
+data class HotBoardTab(
+    val title: String,
+    val containerId: String
 )
 
 data class WeiboUserDetail(

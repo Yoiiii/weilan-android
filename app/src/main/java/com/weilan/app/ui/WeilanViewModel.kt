@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.weilan.app.data.ChatMessage
 import com.weilan.app.data.ChatThread
+import com.weilan.app.data.HotBoardTab
 import com.weilan.app.data.HotSearchItem
 import com.weilan.app.data.ImageSaver
 import com.weilan.app.data.InboxNotification
@@ -41,12 +42,13 @@ enum class FeedFilter(val label: String, val desc: String) {
 
 enum class CommentSort(val label: String) { HOT("按热度"), TIME("按时间") }
 enum class ProfileSubPage(val title: String) { FOLLOWING("我的关注"), FOLLOWERS("我的粉丝"), MY_POSTS("我的微博") }
-enum class HotBoard(val label: String, val filterType: String) {
-    REALTIME("热搜榜", "realtimehot"),
-    ENTERTAINMENT("文娱榜", "entertainment"),
-    NEWS("要闻榜", "news"),
-    SOCIAL("社会榜", "socialevent")
-}
+
+val DEFAULT_WEIBO_HOT_TABS = listOf(
+    HotBoardTab("热搜榜", "106003type=25&t=3&disable_hot=1&filter_type=realtimehot"),
+    HotBoardTab("文娱榜", "106003type=25&t=3&disable_hot=1&filter_type=fun"),
+    HotBoardTab("体育榜", "106003type=25&t=3&disable_hot=1&filter_type=sport"),
+    HotBoardTab("游戏榜", "106003type=25&t=3&disable_hot=1&filter_type=game")
+)
 
 data class LightboxState(val postId: Long, val index: Int, val isQuoteMedia: Boolean = false)
 data class StandaloneImageState(val url: String, val title: String, val subtitle: String)
@@ -61,7 +63,8 @@ data class WeilanUiState(
     val homeScrollToTopSignal: Int = 0,
     val feedSegment: FeedSegment = FeedSegment.FOLLOWING,
     val feedFilter: FeedFilter = FeedFilter.ALL,
-    val discoverBoard: HotBoard = HotBoard.REALTIME,
+    val hotBoardTabs: List<HotBoardTab> = DEFAULT_WEIBO_HOT_TABS,
+    val activeHotBoard: HotBoardTab = DEFAULT_WEIBO_HOT_TABS.first(),
     val searchQuery: String = "",
     val searchResults: List<WeiboPost>? = null,
     val isSearching: Boolean = false,
@@ -191,9 +194,9 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         it.copy(feedFilter = filter, toastMessage = "已切换：${filter.label}")
     }
 
-    fun selectDiscoverBoard(board: HotBoard) {
-        if (_uiState.value.discoverBoard == board && _uiState.value.hotList.isNotEmpty()) return
-        _uiState.update { it.copy(discoverBoard = board) }
+    fun selectHotBoardTab(board: HotBoardTab) {
+        if (_uiState.value.activeHotBoard.containerId == board.containerId && _uiState.value.hotList.isNotEmpty()) return
+        _uiState.update { it.copy(activeHotBoard = board, hotList = emptyList()) }
         refreshHotSearch(silent = false)
     }
 
@@ -345,21 +348,23 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
     fun refreshHotSearch(silent: Boolean = false) {
         viewModelScope.launch {
             if (!silent) _uiState.update { it.copy(isRefreshingHot = true) }
-            val board = _uiState.value.discoverBoard
-            val res = api.fetchHotSearch(_uiState.value.session.cookie, board.filterType)
-            res.onSuccess { list ->
-                _uiState.update {
-                    it.copy(
-                        hotList = list,
+            val board = _uiState.value.activeHotBoard
+            val res = api.fetchHotSearch(_uiState.value.session.cookie, board.containerId)
+            res.onSuccess { result ->
+                _uiState.update { s ->
+                    val mergedTabs = if (result.tabs.size >= 2) result.tabs else s.hotBoardTabs
+                    s.copy(
+                        hotList = result.items,
+                        hotBoardTabs = mergedTabs,
                         isRefreshingHot = false,
-                        toastMessage = if (silent) it.toastMessage else "${board.label}已更新"
+                        toastMessage = if (silent) s.toastMessage else "${board.title}已更新"
                     )
                 }
             }.onFailure {
                 _uiState.update {
                     it.copy(
                         isRefreshingHot = false,
-                        toastMessage = if (silent) it.toastMessage else "${board.label}刷新失败"
+                        toastMessage = if (silent) it.toastMessage else "${board.title}刷新失败"
                     )
                 }
             }
