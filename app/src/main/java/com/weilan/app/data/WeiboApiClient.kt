@@ -713,9 +713,10 @@ class WeiboApiClient {
         return mblog.arr("pics").orEmpty().mapIndexedNotNull { idx, pEl ->
             val pObj = pEl.asObj() ?: return@mapIndexedNotNull null
             val smallUrl = fixUrl(pObj.str("url").orEmpty())
-            val largeUrl = fixUrl(pObj.obj("large")?.str("url") ?: smallUrl)
+            val largeObj = pObj.obj("large")
+            val largeUrl = fixUrl(largeObj?.str("url") ?: smallUrl)
             if (smallUrl.isBlank()) return@mapIndexedNotNull null
-            val geo = pObj.obj("geo")
+            val geo = largeObj?.obj("geo") ?: pObj.obj("geo")
             val w = geo?.int("width") ?: 0
             val h = geo?.int("height") ?: 0
             val badge = when {
