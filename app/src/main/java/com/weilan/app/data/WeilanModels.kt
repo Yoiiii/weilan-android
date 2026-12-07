@@ -93,6 +93,31 @@ data class PostComment(
     val replies: List<SubComment> = emptyList()
 )
 
+data class PostRepostItem(
+    val id: Long,
+    val authorUid: String = "",
+    val author: String,
+    val avatarChar: String,
+    val avatarUrl: String? = null,
+    val verifiedBadge: VerifiedBadgeType = VerifiedBadgeType.NONE,
+    val vipLevel: Int = 0,
+    val isSvip: Boolean = false,
+    val time: String,
+    val text: String
+)
+
+data class PostLikeItem(
+    val id: Long,
+    val authorUid: String = "",
+    val author: String,
+    val avatarChar: String,
+    val avatarUrl: String? = null,
+    val verifiedBadge: VerifiedBadgeType = VerifiedBadgeType.NONE,
+    val vipLevel: Int = 0,
+    val isSvip: Boolean = false,
+    val time: String
+)
+
 data class WeiboPost(
     val id: Long,
     val rawMid: String = id.toString(),

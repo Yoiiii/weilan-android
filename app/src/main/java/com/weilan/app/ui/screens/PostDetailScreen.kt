@@ -61,9 +61,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.weilan.app.data.PostComment
+import com.weilan.app.data.PostLikeItem
+import com.weilan.app.data.PostRepostItem
 import com.weilan.app.data.SubComment
 import com.weilan.app.data.WeiboPost
 import com.weilan.app.ui.CommentSort
+import com.weilan.app.ui.PostDetailTab
 import com.weilan.app.ui.components.BentoMediaGrid
 import com.weilan.app.ui.components.GradientAvatar
 import com.weilan.app.ui.components.QuotePostBlock
@@ -77,10 +80,18 @@ import com.weilan.app.ui.theme.WeilanRadius
 @Composable
 fun PostDetailScreen(
     post: WeiboPost,
+    detailTab: PostDetailTab,
+    onDetailTabChange: (PostDetailTab) -> Unit,
+    reposts: List<PostRepostItem>,
+    likes: List<PostLikeItem>,
+    isLoadingComments: Boolean,
+    isLoadingReposts: Boolean,
+    isLoadingLikes: Boolean,
     commentSort: CommentSort,
     onSortChange: (CommentSort) -> Unit,
     onBack: () -> Unit,
     onAuthorClick: () -> Unit = {},
+    onUserClick: (String) -> Unit = {},
     onExpandText: () -> Unit = {},
     onExpandQuoteText: () -> Unit = {},
     onImageClick: (Int) -> Unit,
@@ -225,66 +236,174 @@ fun PostDetailScreen(
                 HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
             }
 
-            // Sticky-style Comment Header + Sort Toggle
+            // Interactive Tabs: 转发 | 评论(居中) | 赞 + Sort Toggle
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text("评论 ${post.commentsCount}", color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                        Text("转发 ${post.reposts}", color = colors.textTertiary, fontSize = 12.5.sp)
-                        Text("赞 ${post.likes}", color = colors.textTertiary, fontSize = 12.5.sp)
-                    }
                     Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.surface2)
-                            .padding(2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CommentSort.entries.forEach { sort ->
-                            val selected = commentSort == sort
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (selected) colors.surface else colors.surface2)
-                                    .clickable { onSortChange(sort) }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = sort.label,
-                                    color = if (selected) colors.textPrimary else colors.textTertiary,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                )
+                        DetailTabItem(
+                            label = "转发 ${post.reposts}",
+                            selected = detailTab == PostDetailTab.REPOSTS,
+                            onClick = { onDetailTabChange(PostDetailTab.REPOSTS) }
+                        )
+                        DetailTabItem(
+                            label = "评论 ${post.commentsCount}",
+                            selected = detailTab == PostDetailTab.COMMENTS,
+                            onClick = { onDetailTabChange(PostDetailTab.COMMENTS) }
+                        )
+                        DetailTabItem(
+                            label = "赞 ${post.likes}",
+                            selected = detailTab == PostDetailTab.LIKES,
+                            onClick = { onDetailTabChange(PostDetailTab.LIKES) }
+                        )
+                    }
+                    if (detailTab == PostDetailTab.COMMENTS) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.surface2)
+                                .padding(2.dp)
+                        ) {
+                            CommentSort.entries.forEach { sort ->
+                                val selected = commentSort == sort
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (selected) colors.surface else colors.surface2)
+                                        .clickable { onSortChange(sort) }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = sort.label,
+                                        color = if (selected) colors.textPrimary else colors.textTertiary,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            if (sortedComments.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 36.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("暂无评论，来发第一条吧", color = colors.textTertiary, fontSize = 12.5.sp)
+            when (detailTab) {
+                PostDetailTab.REPOSTS -> {
+                    if (isLoadingReposts && reposts.isEmpty()) {
+                        item { DetailLoadingIndicator() }
+                    } else if (reposts.isEmpty()) {
+                        item { DetailEmptyHint("暂无转发记录") }
+                    } else {
+                        items(reposts, key = { it.id }) { rep ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp)
+                                    .clickable { if (rep.authorUid.isNotBlank()) onUserClick(rep.authorUid) },
+                                shape = WeilanRadius.CardShape,
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.border)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        GradientAvatar(
+                                            char = rep.avatarChar,
+                                            startColor = Color(0xFF0EA5E9),
+                                            endColor = Color(0xFF6366F1),
+                                            size = 28.dp,
+                                            avatarUrl = rep.avatarUrl
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(rep.author, color = colors.textPrimary, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
+                                                UserBadgesRow(rep.verifiedBadge, rep.vipLevel, rep.isSvip)
+                                            }
+                                            Text(rep.time, color = colors.textTertiary, fontSize = 10.sp, lineHeight = 13.sp)
+                                        }
+                                    }
+                                    Text(rep.text, color = colors.textPrimary, fontSize = 13.5.sp, lineHeight = 20.sp)
+                                }
+                            }
+                        }
                     }
                 }
-            } else {
-                items(sortedComments, key = { it.id }) { comment ->
-                    CommentItemCard(
-                        comment = comment,
-                        onLike = { onCommentLike(comment.id) },
-                        onReplyClick = { replyTargetAuthor = comment.author },
-                        onExpandReplies = { onOpenSubComments(comment.id) }
-                    )
+                PostDetailTab.COMMENTS -> {
+                    if (isLoadingComments && sortedComments.isEmpty()) {
+                        item { DetailLoadingIndicator() }
+                    } else if (sortedComments.isEmpty()) {
+                        item { DetailEmptyHint("暂无评论，来发第一条吧") }
+                    } else {
+                        items(sortedComments, key = { it.id }) { comment ->
+                            CommentItemCard(
+                                comment = comment,
+                                onLike = { onCommentLike(comment.id) },
+                                onReplyClick = { replyTargetAuthor = comment.author },
+                                onExpandReplies = { onOpenSubComments(comment.id) }
+                            )
+                        }
+                    }
+                }
+                PostDetailTab.LIKES -> {
+                    if (isLoadingLikes && likes.isEmpty()) {
+                        item { DetailLoadingIndicator() }
+                    } else if (likes.isEmpty()) {
+                        item { DetailEmptyHint("暂无点赞记录") }
+                    } else {
+                        items(likes, key = { it.id }) { liker ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp)
+                                    .clickable { if (liker.authorUid.isNotBlank()) onUserClick(liker.authorUid) },
+                                shape = WeilanRadius.CardShape,
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.border)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    GradientAvatar(
+                                        char = liker.avatarChar,
+                                        startColor = Color(0xFFF43F5E),
+                                        endColor = Color(0xFFFB923C),
+                                        size = 30.dp,
+                                        avatarUrl = liker.avatarUrl
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(liker.author, color = colors.textPrimary, fontSize = 12.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
+                                            UserBadgesRow(liker.verifiedBadge, liker.vipLevel, liker.isSvip)
+                                        }
+                                        if (liker.time.isNotBlank()) {
+                                            Text(liker.time, color = colors.textTertiary, fontSize = 10.sp, lineHeight = 13.sp)
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.Favorite,
+                                        contentDescription = null,
+                                        tint = colors.accent.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -349,6 +468,68 @@ fun PostDetailScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DetailTabItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(WeilanRadius.MicroShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) colors.textPrimary else colors.textTertiary,
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .width(18.dp)
+                .height(2.5.dp)
+                .clip(CircleShape)
+                .background(if (selected) colors.accent else Color.Transparent)
+        )
+    }
+}
+
+@Composable
+private fun DetailLoadingIndicator() {
+    val colors = LocalWeilanColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 36.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(22.dp),
+            strokeWidth = 2.dp,
+            color = colors.accent
+        )
+    }
+}
+
+@Composable
+private fun DetailEmptyHint(text: String) {
+    val colors = LocalWeilanColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 36.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = colors.textTertiary, fontSize = 12.5.sp)
     }
 }
 

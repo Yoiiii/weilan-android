@@ -14,6 +14,8 @@ import com.weilan.app.data.HotSearchItem
 import com.weilan.app.data.ImageSaver
 import com.weilan.app.data.InboxNotification
 import com.weilan.app.data.PostComment
+import com.weilan.app.data.PostLikeItem
+import com.weilan.app.data.PostRepostItem
 import com.weilan.app.data.PreferencesRepository
 import com.weilan.app.data.StoredSession
 import com.weilan.app.data.SubComment
@@ -42,6 +44,7 @@ enum class FeedFilter(val label: String, val desc: String) {
 }
 
 enum class CommentSort(val label: String) { HOT("按热度"), TIME("按时间") }
+enum class PostDetailTab { REPOSTS, COMMENTS, LIKES }
 enum class ProfileSubPage(val title: String) { FOLLOWING("我的关注"), FOLLOWERS("我的粉丝"), MY_POSTS("我的微博") }
 
 val DEFAULT_WEIBO_HOT_TABS = listOf(
@@ -90,8 +93,13 @@ data class WeilanUiState(
     val activeUserPosts: List<WeiboPost> = emptyList(),
     val isLoadingUserProfile: Boolean = false,
     val activeDetailPostId: Long? = null,
+    val detailTab: PostDetailTab = PostDetailTab.COMMENTS,
     val isLoadingComments: Boolean = false,
     val isLoadingSubComments: Boolean = false,
+    val isLoadingReposts: Boolean = false,
+    val isLoadingLikes: Boolean = false,
+    val detailReposts: List<PostRepostItem> = emptyList(),
+    val detailLikes: List<PostLikeItem> = emptyList(),
     val commentSort: CommentSort = CommentSort.HOT,
     val activeSubComment: Pair<Long, Long>? = null,
     val lightbox: LightboxState? = null,
@@ -627,7 +635,16 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Detail, Comments & Sub-Comments ---
     fun openDetail(postId: Long) {
-        _uiState.update { it.copy(activeDetailPostId = postId) }
+        _uiState.update {
+            it.copy(
+                activeDetailPostId = postId,
+                detailTab = PostDetailTab.COMMENTS,
+                detailReposts = emptyList(),
+                detailLikes = emptyList(),
+                isLoadingReposts = false,
+                isLoadingLikes = false
+            )
+        }
         val state = _uiState.value
         val post = state.findPostById(postId)
         if (post != null) {
@@ -652,7 +669,68 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun closeDetail() = _uiState.update { it.copy(activeDetailPostId = null, activeSubComment = null) }
+    fun selectDetailTab(tab: PostDetailTab) {
+        _uiState.update { it.copy(detailTab = tab) }
+        val state = _uiState.value
+        val postId = state.activeDetailPostId ?: return
+        val post = state.findPostById(postId) ?: return
+        if (!state.isLoggedIn) return
+        when (tab) {
+            PostDetailTab.REPOSTS -> {
+                if (state.detailReposts.isEmpty() && !state.isLoadingReposts) {
+                    viewModelScope.launch {
+                        _uiState.update { it.copy(isLoadingReposts = true) }
+                        api.fetchReposts(state.session.cookie, state.session.xsrfToken, post.rawMid)
+                            .onSuccess { list ->
+                                _uiState.update { it.copy(detailReposts = list, isLoadingReposts = false) }
+                            }
+                            .onFailure {
+                                _uiState.update { it.copy(isLoadingReposts = false) }
+                            }
+                    }
+                }
+            }
+            PostDetailTab.LIKES -> {
+                if (state.detailLikes.isEmpty() && !state.isLoadingLikes) {
+                    viewModelScope.launch {
+                        _uiState.update { it.copy(isLoadingLikes = true) }
+                        api.fetchLikes(state.session.cookie, state.session.xsrfToken, post.rawMid)
+                            .onSuccess { list ->
+                                _uiState.update { it.copy(detailLikes = list, isLoadingLikes = false) }
+                            }
+                            .onFailure {
+                                _uiState.update { it.copy(isLoadingLikes = false) }
+                            }
+                    }
+                }
+            }
+            PostDetailTab.COMMENTS -> {
+                if (post.comments.isEmpty() && !state.isLoadingComments) {
+                    viewModelScope.launch {
+                        _uiState.update { it.copy(isLoadingComments = true) }
+                        api.fetchComments(state.session.cookie, state.session.xsrfToken, post.rawMid)
+                            .onSuccess { fetched ->
+                                _uiState.update { it.copy(isLoadingComments = false) }
+                                updatePostAcrossLists(postId) { p -> p.copy(comments = fetched) }
+                            }
+                            .onFailure {
+                                _uiState.update { it.copy(isLoadingComments = false) }
+                            }
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeDetail() = _uiState.update {
+        it.copy(
+            activeDetailPostId = null,
+            activeSubComment = null,
+            detailTab = PostDetailTab.COMMENTS,
+            detailReposts = emptyList(),
+            detailLikes = emptyList()
+        )
+    }
     fun setCommentSort(sort: CommentSort) = _uiState.update { it.copy(commentSort = sort) }
 
     fun toggleCommentLike(postId: Long, commentId: Long) = updatePostAcrossLists(postId) { p ->

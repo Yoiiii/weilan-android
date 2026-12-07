@@ -344,6 +344,69 @@ class WeiboApiClient {
         )
     }
 
+    /** Fetch real reposts list for a post */
+    suspend fun fetchReposts(
+        cookie: String,
+        xsrf: String,
+        postMid: String
+    ): Result<List<PostRepostItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://m.weibo.cn/api/statuses/repostTimeline?id=$postMid&page=1"
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build())
+                ?: error("获取转发列表失败")
+            val list = root.obj("data")?.arr("data").orEmpty()
+            list.mapNotNull { el ->
+                val obj = el.asObj() ?: return@mapNotNull null
+                val user = obj.obj("user")
+                val author = user?.str("screen_name") ?: "微博用户"
+                val avatarUrl = fixUrl(user?.str("avatar_hd") ?: user?.str("profile_image_url").orEmpty())
+                PostRepostItem(
+                    id = obj.long("id") ?: System.nanoTime(),
+                    authorUid = user?.str("id") ?: user?.long("id")?.toString().orEmpty(),
+                    author = author,
+                    avatarChar = author.firstOrNull()?.toString() ?: "微",
+                    avatarUrl = avatarUrl.ifBlank { null },
+                    verifiedBadge = parseVerifiedBadge(user),
+                    vipLevel = user?.int("mbrank") ?: 0,
+                    isSvip = (user?.int("mbtype") ?: 0) >= 12,
+                    time = formatCreatedAt(obj.str("created_at").orEmpty()),
+                    text = cleanHtml(obj.str("text").orEmpty()).ifBlank { "转发微博" }
+                )
+            }
+        }
+    }
+
+    /** Fetch real likes (attitudes) list for a post */
+    suspend fun fetchLikes(
+        cookie: String,
+        xsrf: String,
+        postMid: String
+    ): Result<List<PostLikeItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://m.weibo.cn/api/attitudes/show?id=$postMid&page=1"
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build())
+                ?: error("获取点赞列表失败")
+            val list = root.obj("data")?.arr("data").orEmpty()
+            list.mapNotNull { el ->
+                val obj = el.asObj() ?: return@mapNotNull null
+                val user = obj.obj("user")
+                val author = user?.str("screen_name") ?: "微博用户"
+                val avatarUrl = fixUrl(user?.str("avatar_hd") ?: user?.str("profile_image_url").orEmpty())
+                PostLikeItem(
+                    id = obj.long("id") ?: System.nanoTime(),
+                    authorUid = user?.str("id") ?: user?.long("id")?.toString().orEmpty(),
+                    author = author,
+                    avatarChar = author.firstOrNull()?.toString() ?: "微",
+                    avatarUrl = avatarUrl.ifBlank { null },
+                    verifiedBadge = parseVerifiedBadge(user),
+                    vipLevel = user?.int("mbrank") ?: 0,
+                    isSvip = (user?.int("mbtype") ?: 0) >= 12,
+                    time = formatCreatedAt(obj.str("created_at").orEmpty())
+                )
+            }
+        }
+    }
+
     /** Upload a photo to Weibo and return pic_id */
     suspend fun uploadPic(
         cookie: String,

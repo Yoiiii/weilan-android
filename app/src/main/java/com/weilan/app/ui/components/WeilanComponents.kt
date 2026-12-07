@@ -912,24 +912,24 @@ fun WeiboPostCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(WeilanRadius.InnerShape)
-                        .clickable(onClick = onPostClick)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Icon(Icons.Outlined.ChatBubbleOutline, "评论", tint = colors.textTertiary, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("${post.commentsCount}", color = colors.textTertiary, fontSize = 12.sp)
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(WeilanRadius.InnerShape)
                         .clickable(onClick = onRepostClick)
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
                     Icon(Icons.Rounded.Repeat, "转发", tint = colors.textTertiary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(5.dp))
                     Text("${post.reposts}", color = colors.textTertiary, fontSize = 12.sp)
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(WeilanRadius.InnerShape)
+                        .clickable(onClick = onPostClick)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Outlined.ChatBubbleOutline, "评论", tint = colors.textTertiary, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("${post.commentsCount}", color = colors.textTertiary, fontSize = 12.sp)
                 }
 
                 Row(

@@ -253,10 +253,18 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             detailPost?.let { post ->
                 PostDetailScreen(
                     post = post,
+                    detailTab = state.detailTab,
+                    onDetailTabChange = { viewModel.selectDetailTab(it) },
+                    reposts = state.detailReposts,
+                    likes = state.detailLikes,
+                    isLoadingComments = state.isLoadingComments,
+                    isLoadingReposts = state.isLoadingReposts,
+                    isLoadingLikes = state.isLoadingLikes,
                     commentSort = state.commentSort,
                     onSortChange = { viewModel.setCommentSort(it) },
                     onBack = { viewModel.closeDetail() },
                     onAuthorClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
+                    onUserClick = { uid -> viewModel.openUserProfile(uid) },
                     onExpandText = { viewModel.expandLongText(post.id, isQuote = false) },
                     onExpandQuoteText = { viewModel.expandLongText(post.id, isQuote = true) },
                     onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
