@@ -144,10 +144,12 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _uiState = MutableStateFlow(WeilanUiState())
     val uiState: StateFlow<WeilanUiState> = _uiState.asStateFlow()
+    private var persistedSeenPostIds: Set<String> = emptySet()
 
     init {
         viewModelScope.launch {
             val stored = prefsRepo.settingsFlow.first()
+            persistedSeenPostIds = stored.lastSeenPostIds
             _uiState.update {
                 it.copy(
                     prefs = stored.prefs,
@@ -159,7 +161,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             }
             refreshHotSearch(silent = true)
             if (stored.session.isLoggedIn) {
-                refreshTimeline()
+                refreshTimeline(isColdStart = true)
                 refreshInbox(silent = true)
                 api.fetchSessionProfile(stored.session.cookie).onSuccess { refreshed ->
                     prefsRepo.saveSession(refreshed)
@@ -281,6 +283,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                 CookieManager.getInstance().flush()
             }
             prefsRepo.clearSession()
+            persistedSeenPostIds = emptySet()
             _uiState.update {
                 it.copy(
                     session = StoredSession(),
@@ -298,29 +301,50 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- Real Timeline, Hot Search & Search ---
-    fun refreshTimeline() {
+    fun refreshTimeline(isColdStart: Boolean = false) {
         val session = _uiState.value.session
         if (!session.isLoggedIn) {
-            _uiState.update { it.copy(isRefreshingFeed = false, toastMessage = "请先登录微博账号") }
+            _uiState.update { it.copy(isRefreshingFeed = false, toastMessage = if (isColdStart) null else "请先登录微博账号") }
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingFeed = true) }
             val res = api.fetchFriendsTimeline(session.cookie, session.xsrfToken)
             res.onSuccess { data ->
+                var newSeenIdsToPersist: Set<String>? = null
                 _uiState.update { s ->
                     val oldPosts = s.posts
-                    val oldIds = oldPosts.map { it.id }.toSet()
+                    val knownIds: Set<String> = if (oldPosts.isNotEmpty()) {
+                        oldPosts.map { it.rawMid }.toSet() + persistedSeenPostIds
+                    } else {
+                        persistedSeenPostIds
+                    }
                     val freshIds = data.posts.map { it.id }.toSet()
-                    val newCount = data.posts.count { it.id !in oldIds }
                     val mergedPosts = if (oldPosts.isEmpty()) {
                         data.posts
                     } else {
                         data.posts + oldPosts.filterNot { it.id in freshIds }
                     }
+
+                    // Count genuinely new posts above the first previously-seen post
+                    val newCount = if (knownIds.isEmpty()) {
+                        -1 // first ever sync
+                    } else {
+                        val firstKnownIdx = data.posts.indexOfFirst { it.rawMid in knownIds }
+                        if (firstKnownIdx >= 0) {
+                            firstKnownIdx
+                        } else {
+                            data.posts.count { it.rawMid !in knownIds }
+                        }
+                    }
+
+                    val updatedSeen = (data.posts.take(40).map { it.rawMid } + knownIds).take(80).toSet()
+                    persistedSeenPostIds = updatedSeen
+                    newSeenIdsToPersist = updatedSeen
+
                     val toast = when {
-                        oldPosts.isEmpty() -> "已加载 ${data.posts.size} 条微博"
-                        newCount == 0 -> "已是最新，暂无新微博"
+                        newCount < 0 -> if (isColdStart) null else "已同步关注时间线"
+                        newCount == 0 -> if (isColdStart) null else "已是最新，暂无新微博"
                         else -> "已更新 $newCount 条新微博"
                     }
                     s.copy(
@@ -330,6 +354,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                         toastMessage = toast
                     )
                 }
+                newSeenIdsToPersist?.let { prefsRepo.saveLastSeenPostIds(it) }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(isRefreshingFeed = false, toastMessage = err.message ?: "刷新失败")

@@ -39,6 +39,7 @@ data class StoredAppSettings(
     val wifiOriginalImage: Boolean = true,
     val blockedKeywords: Set<String> = setOf("广告", "推广", "抽奖"),
     val searchHistory: List<String> = emptyList(),
+    val lastSeenPostIds: Set<String> = emptySet(),
     val session: StoredSession = StoredSession()
 )
 
@@ -51,6 +52,7 @@ class PreferencesRepository(private val context: Context) {
         val WIFI_ORIGINAL = booleanPreferencesKey("wifi_original")
         val BLOCKED_KEYWORDS = stringSetPreferencesKey("blocked_keywords")
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
+        val LAST_SEEN_POST_IDS = stringSetPreferencesKey("last_seen_post_ids")
         val COOKIE = stringPreferencesKey("weibo_cookie")
         val XSRF = stringPreferencesKey("weibo_xsrf")
         val UID = stringPreferencesKey("weibo_uid")
@@ -85,6 +87,7 @@ class PreferencesRepository(private val context: Context) {
             wifiOriginalImage = p[Keys.WIFI_ORIGINAL] ?: true,
             blockedKeywords = p[Keys.BLOCKED_KEYWORDS] ?: setOf("广告", "推广", "抽奖"),
             searchHistory = history,
+            lastSeenPostIds = p[Keys.LAST_SEEN_POST_IDS] ?: emptySet(),
             session = StoredSession(
                 cookie = p[Keys.COOKIE] ?: "",
                 xsrfToken = p[Keys.XSRF] ?: "",
@@ -128,6 +131,10 @@ class PreferencesRepository(private val context: Context) {
         context.weilanDataStore.edit { it[Keys.SEARCH_HISTORY] = Json.encodeToString(history) }
     }
 
+    suspend fun saveLastSeenPostIds(ids: Set<String>) {
+        context.weilanDataStore.edit { it[Keys.LAST_SEEN_POST_IDS] = ids }
+    }
+
     suspend fun saveSession(session: StoredSession) {
         context.weilanDataStore.edit {
             it[Keys.COOKIE] = session.cookie
@@ -155,6 +162,7 @@ class PreferencesRepository(private val context: Context) {
             it.remove(Keys.FOLLOW_COUNT)
             it.remove(Keys.FOLLOWERS_COUNT)
             it.remove(Keys.STATUSES_COUNT)
+            it.remove(Keys.LAST_SEEN_POST_IDS)
         }
     }
 }
