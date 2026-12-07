@@ -157,7 +157,7 @@ fun InboxScreen(
                         filters.forEach { f ->
                             val selected = state.inboxFilter == f
                             Surface(
-                                shape = WeilanRadius.TagShape,
+                                shape = WeilanRadius.CardShape,
                                 color = if (selected) colors.accent else colors.surface,
                                 border = if (selected) null else BorderStroke(1.dp, colors.border),
                                 modifier = Modifier.clickable { viewModel.selectInboxFilter(f) }

@@ -406,7 +406,7 @@ fun DiscoverScreen(
                             state.hotBoardTabs.forEach { board ->
                                 val selected = state.activeHotBoard.containerId == board.containerId
                                 Surface(
-                                    shape = WeilanRadius.TagShape,
+                                    shape = WeilanRadius.CardShape,
                                     color = if (selected) colors.accent else colors.surface,
                                     border = if (selected) null else BorderStroke(1.dp, colors.border),
                                     modifier = Modifier.clickable { viewModel.selectHotBoardTab(board) }
