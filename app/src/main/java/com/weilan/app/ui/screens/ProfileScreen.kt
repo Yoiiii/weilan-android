@@ -139,6 +139,7 @@ fun ProfileScreen(
                     shape = WeilanRadius.CardShape,
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
+                    shadowElevation = if (prefs.isDark) 0.dp else 1.5.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
@@ -176,26 +177,27 @@ fun ProfileScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.Bottom
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(WeilanRadius.PillShape)
-                                        .background(colors.surface)
-                                        .let { mod ->
-                                            if (state.isLoggedIn && session.avatarUrl.isNotBlank()) {
-                                                mod.clickable {
-                                                    viewModel.openStandaloneImage(session.avatarUrl, displayName, "高清头像")
-                                                }
-                                            } else mod
-                                        }
-                                        .padding(3.dp)
+                                Surface(
+                                    shape = WeilanRadius.PillShape,
+                                    color = colors.surface,
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier.let { mod ->
+                                        if (state.isLoggedIn && session.avatarUrl.isNotBlank()) {
+                                            mod.clickable {
+                                                viewModel.openStandaloneImage(session.avatarUrl, displayName, "高清头像")
+                                            }
+                                        } else mod
+                                    }
                                 ) {
-                                    GradientAvatar(
-                                        char = displayName.firstOrNull()?.toString() ?: "澜",
-                                        startColor = Color(0xFF6366F1),
-                                        endColor = Color(0xFFEC4899),
-                                        size = 60.dp,
-                                        avatarUrl = if (state.isLoggedIn) session.avatarUrl.ifBlank { null } else null
-                                    )
+                                    Box(modifier = Modifier.padding(4.dp)) {
+                                        GradientAvatar(
+                                            char = displayName.firstOrNull()?.toString() ?: "澜",
+                                            startColor = Color(0xFF6366F1),
+                                            endColor = Color(0xFFEC4899),
+                                            size = 60.dp,
+                                            avatarUrl = if (state.isLoggedIn) session.avatarUrl.ifBlank { null } else null
+                                        )
+                                    }
                                 }
                                 Box(
                                     modifier = Modifier
@@ -251,6 +253,7 @@ fun ProfileScreen(
                     shape = WeilanRadius.CardShape,
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
+                    shadowElevation = if (prefs.isDark) 0.dp else 1.5.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -286,16 +289,29 @@ fun ProfileScreen(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(26.dp)
+                                                    .size(30.dp)
                                                     .clip(CircleShape)
-                                                    .background(accent.swatch)
                                                     .let {
-                                                        if (selected) it.border(2.dp, colors.surface, CircleShape) else it
+                                                        if (selected) {
+                                                            it.border(1.8.dp, accent.swatch, CircleShape)
+                                                                .background(colors.surface)
+                                                                .padding(3.dp)
+                                                        } else {
+                                                            it.padding(2.dp)
+                                                        }
                                                     },
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                if (selected) {
-                                                    Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .clip(CircleShape)
+                                                        .background(accent.swatch),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (selected) {
+                                                        Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                                    }
                                                 }
                                             }
                                             Text(
@@ -400,6 +416,7 @@ fun ProfileScreen(
                     shape = WeilanRadius.CardShape,
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
+                    shadowElevation = if (prefs.isDark) 0.dp else 1.5.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
@@ -548,20 +565,25 @@ private fun SegmentedChoice(
     onClick: () -> Unit
 ) {
     val colors = LocalWeilanColors.current
-    Box(
+    Surface(
         modifier = modifier
             .clip(WeilanRadius.TagShape)
-            .background(if (selected) colors.surface else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center
+            .clickable(onClick = onClick),
+        shape = WeilanRadius.TagShape,
+        color = if (selected) colors.surface else Color.Transparent,
+        shadowElevation = if (selected) 2.dp else 0.dp
     ) {
-        Text(
-            text = text,
-            color = if (selected) colors.textPrimary else colors.textSecondary,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-        )
+        Box(
+            modifier = Modifier.padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                color = if (selected) colors.textPrimary else colors.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            )
+        }
     }
 }
 

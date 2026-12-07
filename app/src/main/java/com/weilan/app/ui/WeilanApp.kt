@@ -72,9 +72,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -208,7 +212,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                 elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
                 modifier = Modifier.size(54.dp)
             ) {
-                Icon(Icons.Rounded.Edit, contentDescription = "发微博", modifier = Modifier.size(22.dp))
+                Icon(HtmlOutlineIcons.EditPen, contentDescription = "发微博", modifier = Modifier.size(22.dp))
             }
         }
 
@@ -495,27 +499,196 @@ private fun FloatingPillDock(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalWeilanColors.current
+    val prefs = com.weilan.app.ui.theme.LocalWeilanPrefs.current
+    val glassRimBrush = Brush.verticalGradient(
+        colors = if (prefs.isDark) {
+            listOf(Color(0x2EFFFFFF), Color(0x0DFFFFFF))
+        } else {
+            listOf(Color(0xCCFFFFFF), Color(0x180F172A))
+        }
+    )
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .height(60.dp),
         shape = CircleShape,
         color = colors.dockBg,
-        border = BorderStroke(1.dp, colors.border),
-        shadowElevation = 12.dp
+        border = BorderStroke(1.dp, glassRimBrush),
+        shadowElevation = 14.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (prefs.isDark) 0.05f else 0.25f),
+                            Color.Transparent
+                        )
+                    )
+                )
                 .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DockNavItem(Icons.Rounded.Home, "首页", currentTab == MainTab.HOME, false) { onSelectTab(MainTab.HOME) }
-            DockNavItem(Icons.Rounded.Search, "发现", currentTab == MainTab.DISCOVER, false) { onSelectTab(MainTab.DISCOVER) }
-            DockNavItem(Icons.Rounded.Notifications, "消息", currentTab == MainTab.INBOX, hasUnreadInbox) { onSelectTab(MainTab.INBOX) }
-            DockNavItem(Icons.Rounded.Person, "我的", currentTab == MainTab.PROFILE, false) { onSelectTab(MainTab.PROFILE) }
+            DockNavItem(HtmlOutlineIcons.Home, "首页", currentTab == MainTab.HOME, false) { onSelectTab(MainTab.HOME) }
+            DockNavItem(HtmlOutlineIcons.Search, "发现", currentTab == MainTab.DISCOVER, false) { onSelectTab(MainTab.DISCOVER) }
+            DockNavItem(HtmlOutlineIcons.Bell, "消息", currentTab == MainTab.INBOX, hasUnreadInbox) { onSelectTab(MainTab.INBOX) }
+            DockNavItem(HtmlOutlineIcons.User, "我的", currentTab == MainTab.PROFILE, false) { onSelectTab(MainTab.PROFILE) }
         }
+    }
+}
+
+/**
+ * 1:1 复刻 HTML 原型的 Lucide 细描边线性图标（strokeWidth = 2f, Round Cap/Join）
+ */
+private object HtmlOutlineIcons {
+    private val stroke = SolidColor(Color.Black)
+
+    val Home: ImageVector by lazy {
+        ImageVector.Builder("WeilanHome", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(3f, 9f)
+                lineTo(12f, 2f)
+                lineTo(21f, 9f)
+                verticalLineTo(20f)
+                arcToRelative(2f, 2f, 0f, false, true, -2f, 2f)
+                horizontalLineTo(5f)
+                arcToRelative(2f, 2f, 0f, false, true, -2f, -2f)
+                close()
+            }
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(9f, 22f)
+                verticalLineTo(12f)
+                horizontalLineTo(15f)
+                verticalLineTo(22f)
+            }
+        }.build()
+    }
+
+    val Search: ImageVector by lazy {
+        ImageVector.Builder("WeilanSearch", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(19f, 11f)
+                arcToRelative(8f, 8f, 0f, true, true, -16f, 0f)
+                arcToRelative(8f, 8f, 0f, true, true, 16f, 0f)
+                close()
+            }
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(21f, 21f)
+                lineTo(16.65f, 16.65f)
+            }
+        }.build()
+    }
+
+    val Bell: ImageVector by lazy {
+        ImageVector.Builder("WeilanBell", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(6f, 8f)
+                arcToRelative(6f, 6f, 0f, false, true, 12f, 0f)
+                curveTo(18f, 15f, 21f, 17f, 21f, 17f)
+                horizontalLineTo(3f)
+                reflectiveCurveTo(6f, 15f, 6f, 8f)
+                close()
+            }
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(10.3f, 21f)
+                arcToRelative(1.94f, 1.94f, 0f, false, false, 3.4f, 0f)
+            }
+        }.build()
+    }
+
+    val User: ImageVector by lazy {
+        ImageVector.Builder("WeilanUser", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(16f, 8f)
+                arcToRelative(4f, 4f, 0f, true, true, -8f, 0f)
+                arcToRelative(4f, 4f, 0f, true, true, 8f, 0f)
+                close()
+            }
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(20f, 21f)
+                arcToRelative(8f, 8f, 0f, false, false, -16f, 0f)
+            }
+        }.build()
+    }
+
+    val EditPen: ImageVector by lazy {
+        ImageVector.Builder("WeilanEditPen", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2.2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 20f)
+                horizontalLineTo(21f)
+            }
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2.2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(16.5f, 3.5f)
+                arcToRelative(2.121f, 2.121f, 0f, false, true, 3f, 3f)
+                lineTo(7f, 19f)
+                lineTo(3f, 20f)
+                lineTo(4f, 16f)
+                lineTo(16.5f, 3.5f)
+                close()
+            }
+        }.build()
     }
 }
 

@@ -59,8 +59,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -812,15 +814,21 @@ fun WeiboPostCard(
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                    val tightAuthorStyle = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = post.author,
                                 color = colors.textPrimary,
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                style = tightAuthorStyle,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             UserBadgesRow(
@@ -833,8 +841,10 @@ fun WeiboPostCard(
                             text = "${post.time} · ${post.source}",
                             color = colors.textTertiary,
                             fontSize = 11.sp,
+                            lineHeight = 13.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            style = tightAuthorStyle
                         )
                     }
                 }
@@ -976,7 +986,8 @@ fun WeiboPostCard(
                 .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp),
             shape = WeilanRadius.CardShape,
             color = colors.surface,
-            border = BorderStroke(1.dp, colors.border)
+            border = BorderStroke(1.dp, colors.border),
+            shadowElevation = if (prefs.isDark) 0.dp else 1.5.dp
         ) {
             content()
         }
