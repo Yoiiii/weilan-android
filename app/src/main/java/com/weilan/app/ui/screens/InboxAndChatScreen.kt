@@ -29,7 +29,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.AlternateEmail
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,7 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,13 +73,34 @@ fun InboxScreen(
     viewModel: WeilanViewModel
 ) {
     val colors = LocalWeilanColors.current
-    val filters = listOf("全部", "私信", "@我", "评论", "赞")
+    var searchQuery by remember { mutableStateOf("") }
+    val trimmedQuery = searchQuery.trim()
+    val tightStyle = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+
     val showChats = state.inboxFilter == "全部" || state.inboxFilter == "私信"
-    val filteredNotifs = when (state.inboxFilter) {
-        "私信" -> emptyList()
-        "全部" -> state.notifications
-        else -> state.notifications.filter { it.type == state.inboxFilter }
+    val filteredChats = remember(state.chats, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) state.chats
+        else state.chats.filter { c ->
+            c.user.contains(trimmedQuery, ignoreCase = true) ||
+                c.messages.any { it.text.contains(trimmedQuery, ignoreCase = true) }
+        }
     }
+    val filteredNotifs = remember(state.notifications, state.inboxFilter, trimmedQuery) {
+        val byType = when (state.inboxFilter) {
+            "私信" -> emptyList()
+            "全部" -> state.notifications
+            else -> state.notifications.filter { it.type == state.inboxFilter }
+        }
+        if (trimmedQuery.isEmpty()) byType
+        else byType.filter { n ->
+            n.user.contains(trimmedQuery, ignoreCase = true) ||
+                n.text.contains(trimmedQuery, ignoreCase = true)
+        }
+    }
+
+    val mentionUnread = state.notifications.count { it.type == "@我" && it.unread }
+    val commentUnread = state.notifications.count { it.type == "评论" && it.unread }
+    val likeUnread = state.notifications.count { it.type == "赞" && it.unread }
 
     Column(
         modifier = Modifier
@@ -146,62 +175,155 @@ fun InboxScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 112.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(top = 10.dp, bottom = 112.dp)
             ) {
-                item {
+                // 1. Pill Search Bar
+                item(key = "inbox-search") {
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = WeilanRadius.CardHorizontalMargin)
+                            .height(38.dp)
+                            .clip(WeilanRadius.PillShape)
+                            .background(colors.surface2)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        filters.forEach { f ->
-                            val selected = state.inboxFilter == f
-                            Surface(
-                                shape = WeilanRadius.CardShape,
-                                color = if (selected) colors.accent else colors.surface,
-                                border = if (selected) null else BorderStroke(1.dp, colors.border),
-                                modifier = Modifier.clickable { viewModel.selectInboxFilter(f) }
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "搜索消息",
+                            tint = colors.textTertiary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.sp, lineHeight = 18.sp),
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "搜索私信联系人或互动消息…",
+                                            color = colors.textTertiary,
+                                            fontSize = 13.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    inner()
+                                }
+                            }
+                        )
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "清除搜索",
+                                tint = colors.textTertiary,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .clickable { searchQuery = "" }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                // 2. Top Aggregation Entry Card (12dp rounded card matching site-wide cards)
+                item(key = "inbox-agg-card") {
+                    Surface(
+                        shape = WeilanRadius.CardShape,
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = WeilanRadius.CardHorizontalMargin)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            InboxAggEntry(
+                                icon = Icons.Rounded.AlternateEmail,
+                                label = "@我",
+                                tint = Color(0xFF0EA5E9),
+                                unreadCount = mentionUnread,
+                                selected = state.inboxFilter == "@我",
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text(
-                                    text = f,
-                                    color = if (selected) colors.accentOn else colors.textSecondary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                )
+                                viewModel.selectInboxFilter(if (state.inboxFilter == "@我") "全部" else "@我")
+                            }
+                            InboxAggEntry(
+                                icon = Icons.Outlined.ChatBubbleOutline,
+                                label = "评论",
+                                tint = Color(0xFF8B5CF6),
+                                unreadCount = commentUnread,
+                                selected = state.inboxFilter == "评论",
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                viewModel.selectInboxFilter(if (state.inboxFilter == "评论") "全部" else "评论")
+                            }
+                            InboxAggEntry(
+                                icon = Icons.Rounded.Favorite,
+                                label = "赞",
+                                tint = Color(0xFFF43F5E),
+                                unreadCount = likeUnread,
+                                selected = state.inboxFilter == "赞",
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                viewModel.selectInboxFilter(if (state.inboxFilter == "赞") "全部" else "赞")
                             }
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
                 }
 
-                if (showChats && state.chats.isNotEmpty()) {
-                    item {
-                        Text("私信会话", color = colors.textTertiary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                // 3. Full-Bleed Minimalist DM List (无外层卡片圆角, 70dp 行高, 分割线左对齐昵称)
+                if (showChats && filteredChats.isNotEmpty()) {
+                    item(key = "dm-header") {
+                        Text(
+                            text = if (trimmedQuery.isNotEmpty()) "私信会话（${filteredChats.size}）" else "私信会话",
+                            color = colors.textTertiary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 14.dp, bottom = 6.dp)
+                        )
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.border)
                     }
-                    items(state.chats, key = { it.id }) { chat ->
+                    itemsIndexed(filteredChats, key = { _, c -> c.id }) { idx, chat ->
                         val lastMsg = chat.messages.lastOrNull()?.text ?: ""
-                        Surface(
-                            shape = WeilanRadius.CardShape,
-                            color = colors.surface,
-                            border = BorderStroke(1.dp, colors.border),
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .background(colors.surface)
                                 .clickable { viewModel.openChat(chat.id) }
                         ) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(70.dp)
+                                    .padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 GradientAvatar(
                                     char = chat.avatarChar,
                                     startColor = chat.avatarStart,
                                     endColor = chat.avatarEnd,
-                                    size = 42.dp,
+                                    size = 44.dp,
                                     avatarUrl = chat.avatarUrl,
                                     isLive = chat.isLive
                                 )
                                 Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -215,17 +337,24 @@ fun InboxScreen(
                                                 text = chat.user,
                                                 color = colors.textPrimary,
                                                 fontSize = 14.sp,
+                                                lineHeight = 17.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
+                                                style = tightStyle,
                                                 modifier = Modifier.weight(1f, fill = false)
                                             )
                                             UserBadgesRow(chat.verifiedBadge, chat.vipLevel, chat.isSvip)
                                         }
                                         Spacer(Modifier.width(8.dp))
-                                        Text(chat.lastTime, color = colors.textTertiary, fontSize = 11.sp)
+                                        Text(
+                                            text = chat.lastTime,
+                                            color = colors.textTertiary,
+                                            fontSize = 11.sp,
+                                            lineHeight = 13.sp,
+                                            style = tightStyle
+                                        )
                                     }
-                                    Spacer(Modifier.height(3.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -235,8 +364,10 @@ fun InboxScreen(
                                             text = lastMsg,
                                             color = colors.textSecondary,
                                             fontSize = 12.5.sp,
+                                            lineHeight = 16.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            style = tightStyle,
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (chat.unread > 0) {
@@ -245,36 +376,81 @@ fun InboxScreen(
                                                 modifier = Modifier
                                                     .clip(CircleShape)
                                                     .background(colors.accent)
-                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    .padding(horizontal = 6.5.dp, vertical = 2.dp)
                                             ) {
-                                                Text("${chat.unread}", color = colors.accentOn, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    text = "${chat.unread}",
+                                                    color = colors.accentOn,
+                                                    fontSize = 10.sp,
+                                                    lineHeight = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    style = tightStyle
+                                                )
                                             }
                                         }
                                     }
                                 }
                             }
+                            if (idx < filteredChats.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 70.dp),
+                                    thickness = 0.6.dp,
+                                    color = colors.divider
+                                )
+                            } else {
+                                HorizontalDivider(thickness = 0.6.dp, color = colors.border)
+                            }
                         }
                     }
+                    item(key = "dm-spacer") { Spacer(Modifier.height(14.dp)) }
                 }
 
+                // 4. Interaction Notifications (Full-Bleed with inset divider aligned to nickname)
                 if (filteredNotifs.isNotEmpty()) {
-                    item {
-                        Text("互动通知", color = colors.textTertiary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-                    }
-                    items(filteredNotifs, key = { it.id }) { item ->
-                        Surface(
-                            shape = WeilanRadius.CardShape,
-                            color = colors.surface,
-                            border = BorderStroke(1.dp, colors.border),
-                            modifier = Modifier.fillMaxWidth()
+                    item(key = "notif-header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+                            Text(
+                                text = if (state.inboxFilter == "全部") "互动通知" else "${state.inboxFilter}通知",
+                                color = colors.textTertiary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (state.inboxFilter != "全部") {
+                                Text(
+                                    text = "查看全部",
+                                    color = colors.accentText,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.clickable { viewModel.selectInboxFilter("全部") }
+                                )
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.border)
+                    }
+                    itemsIndexed(filteredNotifs, key = { _, n -> n.id }) { idx, item ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.surface)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
                                 Box {
                                     GradientAvatar(
                                         char = item.avatarChar,
                                         startColor = item.avatarStart,
                                         endColor = item.avatarEnd,
-                                        size = 38.dp,
+                                        size = 40.dp,
                                         avatarUrl = item.avatarUrl,
                                         isLive = item.isLive
                                     )
@@ -289,7 +465,10 @@ fun InboxScreen(
                                     }
                                 }
                                 Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -303,25 +482,46 @@ fun InboxScreen(
                                                 text = item.user,
                                                 color = colors.textPrimary,
                                                 fontSize = 13.5.sp,
+                                                lineHeight = 16.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
+                                                style = tightStyle,
                                                 modifier = Modifier.weight(1f, fill = false)
                                             )
                                             UserBadgesRow(item.verifiedBadge, item.vipLevel, item.isSvip)
                                         }
                                         Spacer(Modifier.width(8.dp))
-                                        Text(item.time, color = colors.textTertiary, fontSize = 10.5.sp)
+                                        Text(
+                                            text = item.time,
+                                            color = colors.textTertiary,
+                                            fontSize = 10.5.sp,
+                                            lineHeight = 13.sp,
+                                            style = tightStyle
+                                        )
                                     }
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(item.text, color = colors.textSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
+                                    Text(
+                                        text = item.text,
+                                        color = colors.textSecondary,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 18.sp
+                                    )
                                 }
+                            }
+                            if (idx < filteredNotifs.lastIndex) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 66.dp),
+                                    thickness = 0.6.dp,
+                                    color = colors.divider
+                                )
+                            } else {
+                                HorizontalDivider(thickness = 0.6.dp, color = colors.border)
                             }
                         }
                     }
                 }
 
-                if ((!showChats || state.chats.isEmpty()) && filteredNotifs.isEmpty()) {
+                if ((!showChats || filteredChats.isEmpty()) && filteredNotifs.isEmpty()) {
                     item {
                         Box(
                             modifier = Modifier
@@ -329,12 +529,65 @@ fun InboxScreen(
                                 .padding(vertical = 48.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("暂无相关消息，下拉可刷新", color = colors.textTertiary, fontSize = 13.sp)
+                            Text(
+                                text = if (trimmedQuery.isNotEmpty()) "未找到与「$trimmedQuery」相关的消息" else "暂无相关消息，下拉可刷新",
+                                color = colors.textTertiary,
+                                fontSize = 13.sp
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InboxAggEntry(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    unreadCount: Int,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    Column(
+        modifier = modifier
+            .clip(WeilanRadius.InnerShape)
+            .background(if (selected) colors.accentSoft else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
+            }
+            if (unreadCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent)
+                )
+            }
+        }
+        Text(
+            text = label,
+            color = if (selected) colors.accentText else colors.textPrimary,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+        )
     }
 }
 
