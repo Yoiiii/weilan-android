@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.weilan.app.data.ChatMessage
 import com.weilan.app.data.ChatThread
+import com.weilan.app.data.FeedCacheRepository
 import com.weilan.app.data.HotBoardTab
 import com.weilan.app.data.HotSearchItem
 import com.weilan.app.data.ImageSaver
@@ -75,6 +76,7 @@ data class WeilanUiState(
     val nextMaxId: String? = null,
     val isRefreshingFeed: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val loadMoreFailed: Boolean = false,
     val isRefreshingHot: Boolean = false,
     val isRefreshingInbox: Boolean = false,
     val hotList: List<HotSearchItem> = emptyList(),
@@ -142,6 +144,7 @@ data class WeilanUiState(
 
 class WeilanViewModel(application: Application) : AndroidViewModel(application) {
     private val prefsRepo = PreferencesRepository(application.applicationContext)
+    private val feedCacheRepo = FeedCacheRepository(application.applicationContext)
     private val api = WeiboApiClient()
 
     private val _uiState = MutableStateFlow(WeilanUiState())
@@ -163,6 +166,13 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             }
             refreshHotSearch(silent = true)
             if (stored.session.isLoggedIn) {
+                feedCacheRepo.load()?.let { cached ->
+                    _uiState.update {
+                        if (it.posts.isEmpty()) {
+                            it.copy(posts = cached.posts, nextMaxId = cached.nextMaxId)
+                        } else it
+                    }
+                }
                 refreshTimeline(isColdStart = true)
                 refreshInbox(silent = true)
                 api.fetchSessionProfile(stored.session.cookie).onSuccess { refreshed ->
@@ -285,6 +295,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                 CookieManager.getInstance().flush()
             }
             prefsRepo.clearSession()
+            feedCacheRepo.clear()
             persistedSeenPostIds = emptySet()
             _uiState.update {
                 it.copy(
@@ -310,10 +321,12 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshingFeed = true) }
+            _uiState.update { it.copy(isRefreshingFeed = true, loadMoreFailed = false) }
             val res = api.fetchFriendsTimeline(session.cookie, session.xsrfToken)
             res.onSuccess { data ->
                 var newSeenIdsToPersist: Set<String>? = null
+                var postsToCache: List<WeiboPost>? = null
+                var nextMaxIdToCache: String? = null
                 _uiState.update { s ->
                     val oldPosts = s.posts
                     val knownIds: Set<String> = if (oldPosts.isNotEmpty()) {
@@ -343,6 +356,9 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     val updatedSeen = (data.posts.take(40).map { it.rawMid } + knownIds).take(80).toSet()
                     persistedSeenPostIds = updatedSeen
                     newSeenIdsToPersist = updatedSeen
+                    val resolvedNextMaxId = if (oldPosts.isEmpty()) data.nextMaxId else (s.nextMaxId ?: data.nextMaxId)
+                    postsToCache = mergedPosts
+                    nextMaxIdToCache = resolvedNextMaxId
 
                     val toast = when {
                         newCount < 0 -> if (isColdStart) null else "已同步关注时间线"
@@ -351,12 +367,14 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     s.copy(
                         posts = mergedPosts,
-                        nextMaxId = if (oldPosts.isEmpty()) data.nextMaxId else (s.nextMaxId ?: data.nextMaxId),
+                        nextMaxId = resolvedNextMaxId,
                         isRefreshingFeed = false,
+                        loadMoreFailed = false,
                         toastMessage = toast
                     )
                 }
                 newSeenIdsToPersist?.let { prefsRepo.saveLastSeenPostIds(it) }
+                postsToCache?.let { feedCacheRepo.save(it, nextMaxIdToCache) }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(isRefreshingFeed = false, toastMessage = err.message ?: "刷新失败")
@@ -370,20 +388,31 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         val maxId = state.nextMaxId
         if (!state.isLoggedIn || maxId.isNullOrBlank() || state.isLoadingMore) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingMore = true) }
+            _uiState.update { it.copy(isLoadingMore = true, loadMoreFailed = false) }
             val res = api.fetchFriendsTimeline(state.session.cookie, state.session.xsrfToken, maxId)
             res.onSuccess { data ->
-                val existingIds = state.posts.map { it.id }.toSet()
-                val appended = data.posts.filterNot { it.id in existingIds }
-                _uiState.update {
-                    it.copy(
-                        posts = it.posts + appended,
+                var postsToCache: List<WeiboPost>? = null
+                _uiState.update { s ->
+                    val existingIds = s.posts.map { it.id }.toSet()
+                    val appended = data.posts.filterNot { it.id in existingIds }
+                    val merged = s.posts + appended
+                    postsToCache = merged
+                    s.copy(
+                        posts = merged,
                         nextMaxId = data.nextMaxId,
-                        isLoadingMore = false
+                        isLoadingMore = false,
+                        loadMoreFailed = false
                     )
                 }
+                postsToCache?.let { feedCacheRepo.save(it, data.nextMaxId) }
             }.onFailure { err ->
-                _uiState.update { it.copy(isLoadingMore = false, toastMessage = err.message ?: "加载更多失败") }
+                _uiState.update {
+                    it.copy(
+                        isLoadingMore = false,
+                        loadMoreFailed = true,
+                        toastMessage = err.message ?: "加载更多失败"
+                    )
+                }
             }
         }
     }

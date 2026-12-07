@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -22,7 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -36,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +53,7 @@ import com.weilan.app.ui.WeilanViewModel
 import com.weilan.app.ui.components.WeiboPostCard
 import com.weilan.app.ui.theme.LocalWeilanColors
 import com.weilan.app.ui.theme.WeilanRadius
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -216,6 +221,34 @@ fun HomeScreen(
         }
 
         val posts = state.filteredPosts
+        LaunchedEffect(
+            listState,
+            posts.size,
+            state.nextMaxId,
+            state.isLoadingMore,
+            state.isRefreshingFeed,
+            state.loadMoreFailed
+        ) {
+            snapshotFlow {
+                val info = listState.layoutInfo
+                val total = info.totalItemsCount
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                total > 0 && lastVisible >= total - 3
+            }
+                .distinctUntilChanged()
+                .collect { nearBottom ->
+                    if (nearBottom &&
+                        posts.isNotEmpty() &&
+                        !state.nextMaxId.isNullOrBlank() &&
+                        !state.isLoadingMore &&
+                        !state.isRefreshingFeed &&
+                        !state.loadMoreFailed
+                    ) {
+                        viewModel.loadMoreTimeline()
+                    }
+                }
+        }
+
         PullToRefreshBox(
             isRefreshing = state.isRefreshingFeed,
             onRefresh = { viewModel.refreshTimeline() },
@@ -260,28 +293,62 @@ fun HomeScreen(
                     }
                 }
 
-                if (!state.nextMaxId.isNullOrBlank()) {
-                    item(key = "load-more") {
+                if (posts.isNotEmpty()) {
+                    item(key = "load-more-footer") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 14.dp),
+                                .padding(vertical = 16.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = colors.surface,
-                                border = BorderStroke(1.dp, colors.border),
-                                modifier = Modifier.clickable(enabled = !state.isLoadingMore) {
-                                    viewModel.loadMoreTimeline()
+                            when {
+                                state.isLoadingMore -> {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = colors.accent
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "正在加载更多微博…",
+                                            color = colors.textTertiary,
+                                            fontSize = 12.sp
+                                        )
+                                    }
                                 }
-                            ) {
-                                Text(
-                                    text = if (state.isLoadingMore) "正在加载更多…" else "加载更多微博",
-                                    color = colors.textSecondary,
-                                    fontSize = 12.5.sp,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp)
-                                )
+                                state.loadMoreFailed && !state.nextMaxId.isNullOrBlank() -> {
+                                    Surface(
+                                        shape = WeilanRadius.InnerShape,
+                                        color = colors.surface,
+                                        border = BorderStroke(1.dp, colors.border),
+                                        modifier = Modifier.clickable { viewModel.loadMoreTimeline() }
+                                    ) {
+                                        Text(
+                                            text = "加载失败，点击重试",
+                                            color = colors.accentText,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                                !state.nextMaxId.isNullOrBlank() -> {
+                                    Text(
+                                        text = "继续滑动自动加载更多…",
+                                        color = colors.textTertiary,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                else -> {
+                                    Text(
+                                        text = "— 已加载全部微博 —",
+                                        color = colors.textTertiary,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
                             }
                         }
                     }
