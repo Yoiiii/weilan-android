@@ -511,7 +511,7 @@ fun BentoMediaGrid(
                             val index = rIdx * 2 + cIdx
                             MediaArtTile(
                                 art = art,
-                                contentScale = if (art.isLongImage) ContentScale.Crop else ContentScale.Fit,
+                                contentScale = ContentScale.Crop,
                                 alignment = if (art.isLongImage) Alignment.TopCenter else Alignment.Center,
                                 useNeutralBg = true,
                                 modifier = Modifier
@@ -541,7 +541,7 @@ fun BentoMediaGrid(
                             val index = rIdx * 3 + cIdx
                             MediaArtTile(
                                 art = art,
-                                contentScale = if (art.isLongImage) ContentScale.Crop else ContentScale.Fit,
+                                contentScale = ContentScale.Crop,
                                 alignment = if (art.isLongImage) Alignment.TopCenter else Alignment.Center,
                                 useNeutralBg = true,
                                 modifier = Modifier
