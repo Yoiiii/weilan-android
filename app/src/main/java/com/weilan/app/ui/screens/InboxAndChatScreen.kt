@@ -56,6 +56,7 @@ import com.weilan.app.ui.WeilanViewModel
 import com.weilan.app.ui.components.GradientAvatar
 import com.weilan.app.ui.components.UserBadgesRow
 import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.WeilanRadius
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -156,7 +157,7 @@ fun InboxScreen(
                         filters.forEach { f ->
                             val selected = state.inboxFilter == f
                             Surface(
-                                shape = CircleShape,
+                                shape = WeilanRadius.TagShape,
                                 color = if (selected) colors.accent else colors.surface,
                                 border = if (selected) null else BorderStroke(1.dp, colors.border),
                                 modifier = Modifier.clickable { viewModel.selectInboxFilter(f) }
@@ -180,7 +181,7 @@ fun InboxScreen(
                     items(state.chats, key = { it.id }) { chat ->
                         val lastMsg = chat.messages.lastOrNull()?.text ?: ""
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = WeilanRadius.CardShape,
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier
@@ -262,7 +263,7 @@ fun InboxScreen(
                     }
                     items(filteredNotifs, key = { it.id }) { item ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = WeilanRadius.CardShape,
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier.fillMaxWidth()
@@ -411,17 +412,17 @@ fun ChatDetailScreen(
                 val prevSame = idx > 0 && chat.messages[idx - 1].fromMe == msg.fromMe
                 val bubbleShape = if (msg.fromMe) {
                     RoundedCornerShape(
-                        topStart = 20.dp,
-                        topEnd = if (prevSame) 6.dp else 20.dp,
-                        bottomStart = 20.dp,
-                        bottomEnd = 6.dp
+                        topStart = WeilanRadius.Card,
+                        topEnd = if (prevSame) WeilanRadius.Micro else WeilanRadius.Card,
+                        bottomStart = WeilanRadius.Card,
+                        bottomEnd = WeilanRadius.Micro
                     )
                 } else {
                     RoundedCornerShape(
-                        topStart = if (prevSame) 6.dp else 20.dp,
-                        topEnd = 20.dp,
-                        bottomStart = 6.dp,
-                        bottomEnd = 20.dp
+                        topStart = if (prevSame) WeilanRadius.Micro else WeilanRadius.Card,
+                        topEnd = WeilanRadius.Card,
+                        bottomStart = WeilanRadius.Micro,
+                        bottomEnd = WeilanRadius.Card
                     )
                 }
 

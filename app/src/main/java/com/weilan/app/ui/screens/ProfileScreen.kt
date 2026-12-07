@@ -60,6 +60,7 @@ import com.weilan.app.ui.theme.FontScalePreset
 import com.weilan.app.ui.theme.LocalWeilanColors
 import com.weilan.app.ui.theme.LocalWeilanPrefs
 import com.weilan.app.ui.theme.WeilanAccent
+import com.weilan.app.ui.theme.WeilanRadius
 
 @Composable
 fun ProfileScreen(
@@ -135,7 +136,7 @@ fun ProfileScreen(
             // Profile Hero Card
             item {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = WeilanRadius.CardShape,
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()
@@ -177,7 +178,7 @@ fun ProfileScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(18.dp))
+                                        .clip(WeilanRadius.PillShape)
                                         .background(colors.surface)
                                         .let { mod ->
                                             if (state.isLoggedIn && session.avatarUrl.isNotBlank()) {
@@ -193,7 +194,6 @@ fun ProfileScreen(
                                         startColor = Color(0xFF6366F1),
                                         endColor = Color(0xFFEC4899),
                                         size = 60.dp,
-                                        cornerRadius = 15.dp,
                                         avatarUrl = if (state.isLoggedIn) session.avatarUrl.ifBlank { null } else null
                                     )
                                 }
@@ -248,7 +248,7 @@ fun ProfileScreen(
             // Appearance & Reading Customization Card
             item {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = WeilanRadius.CardShape,
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()
@@ -277,7 +277,7 @@ fun ProfileScreen(
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .clip(WeilanRadius.InnerShape)
                                                 .background(if (selected) colors.accentSoft else colors.surface2)
                                                 .clickable { viewModel.setAccent(accent) }
                                                 .padding(vertical = 9.dp),
@@ -318,7 +318,7 @@ fun ProfileScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(WeilanRadius.InnerShape)
                                     .background(colors.surface2)
                                     .padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -336,7 +336,7 @@ fun ProfileScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(WeilanRadius.InnerShape)
                                     .background(colors.surface2)
                                     .padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -364,7 +364,7 @@ fun ProfileScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(WeilanRadius.InnerShape)
                                     .background(colors.surface2)
                                     .padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -378,7 +378,7 @@ fun ProfileScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(WeilanRadius.InnerShape)
                                     .background(colors.surface2)
                                     .padding(12.dp)
                             ) {
@@ -397,7 +397,7 @@ fun ProfileScreen(
             // Extra Settings Rows
             item {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = WeilanRadius.CardShape,
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()
@@ -440,6 +440,7 @@ private fun BlockedKeywordsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = WeilanRadius.SheetShape,
         containerColor = colors.surface,
         title = {
             Text("信息流屏蔽词管理", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -460,7 +461,7 @@ private fun BlockedKeywordsDialog(
                         modifier = Modifier
                             .weight(1f)
                             .height(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(WeilanRadius.InnerShape)
                             .background(colors.surface2)
                             .padding(horizontal = 12.dp),
                         decorationBox = { innerTextField ->
@@ -477,7 +478,7 @@ private fun BlockedKeywordsDialog(
                     )
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(WeilanRadius.InnerShape)
                             .background(colors.accent)
                             .clickable {
                                 if (newKeyword.isNotBlank()) {
@@ -496,7 +497,7 @@ private fun BlockedKeywordsDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(WeilanRadius.InnerShape)
                                 .background(colors.surface2)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -530,7 +531,7 @@ private fun StatColumn(value: String, label: String, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(WeilanRadius.InnerShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
@@ -549,7 +550,7 @@ private fun SegmentedChoice(
     val colors = LocalWeilanColors.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(WeilanRadius.TagShape)
             .background(if (selected) colors.surface else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),

@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +75,7 @@ import com.weilan.app.ui.WeilanUiState
 import com.weilan.app.ui.WeilanViewModel
 import com.weilan.app.ui.components.GradientAvatar
 import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.WeilanRadius
 
 enum class WeiboVisibility(val label: String, val apiValue: Int) {
     PUBLIC("公开", 0),
@@ -267,7 +269,8 @@ fun ComposeScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(WeilanRadius.MicroShape)
+                                        .border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, WeilanRadius.MicroShape)
                                         .background(colors.surface2)
                                 ) {
                                     AsyncImage(
@@ -295,7 +298,7 @@ fun ComposeScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(WeilanRadius.MicroShape)
                                         .background(colors.surface2)
                                         .clickable {
                                             photoPicker.launch(
@@ -335,7 +338,8 @@ fun ComposeScreen(
                 DropdownMenu(
                     expanded = showVisibilityMenu,
                     onDismissRequest = { showVisibilityMenu = false },
-                    containerColor = colors.surface
+                    containerColor = colors.surface,
+                    shape = WeilanRadius.SheetShape
                 ) {
                     WeiboVisibility.entries.forEach { v ->
                         DropdownMenuItem(
@@ -390,7 +394,8 @@ fun ComposeScreen(
                 DropdownMenu(
                     expanded = showTailMenu,
                     onDismissRequest = { showTailMenu = false },
-                    containerColor = colors.surface
+                    containerColor = colors.surface,
+                    shape = WeilanRadius.SheetShape
                 ) {
                     TAIL_PRESETS.forEach { tail ->
                         DropdownMenuItem(
@@ -483,7 +488,7 @@ fun ComposeScreen(
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(WeilanRadius.TagShape)
                                             .background(colors.surface2)
                                             .clickable { text += emoji }
                                             .padding(vertical = 8.dp),
@@ -505,6 +510,7 @@ fun ComposeScreen(
         var locInput by remember { mutableStateOf(locationText) }
         AlertDialog(
             onDismissRequest = { showLocationDialog = false },
+            shape = WeilanRadius.SheetShape,
             containerColor = colors.surface,
             title = { Text("显示位置 / 签到", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
@@ -518,7 +524,7 @@ fun ComposeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(WeilanRadius.InnerShape)
                             .background(colors.surface2)
                             .padding(horizontal = 12.dp),
                         decorationBox = { inner ->
@@ -564,6 +570,7 @@ fun ComposeScreen(
         var stars by remember { mutableIntStateOf(5) }
         AlertDialog(
             onDismissRequest = { showReviewDialog = false },
+            shape = WeilanRadius.SheetShape,
             containerColor = colors.surface,
             title = { Text("添加点评", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
@@ -577,7 +584,7 @@ fun ComposeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(WeilanRadius.InnerShape)
                             .background(colors.surface2)
                             .padding(horizontal = 12.dp),
                         decorationBox = { inner ->
@@ -622,6 +629,7 @@ fun ComposeScreen(
         var mentionInput by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showMentionDialog = false },
+            shape = WeilanRadius.SheetShape,
             containerColor = colors.surface,
             title = { Text("@ 提及好友", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
@@ -634,7 +642,7 @@ fun ComposeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(WeilanRadius.InnerShape)
                         .background(colors.surface2)
                         .padding(horizontal = 12.dp),
                     decorationBox = { inner ->

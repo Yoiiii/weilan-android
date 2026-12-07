@@ -63,6 +63,7 @@ import com.weilan.app.ui.WeilanUiState
 import com.weilan.app.ui.WeilanViewModel
 import com.weilan.app.ui.components.WeiboPostCard
 import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.WeilanRadius
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -285,13 +286,13 @@ fun DiscoverScreen(
                     if (state.searchHistory.isNotEmpty() || searchFocused) {
                         item(key = "search-history") {
                             Surface(
-                                shape = RoundedCornerShape(22.dp),
+                                shape = WeilanRadius.CardShape,
                                 color = colors.surface,
                                 border = BorderStroke(1.dp, colors.border),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(14.dp),
+                                    modifier = Modifier.padding(WeilanRadius.CardInnerPadding),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Row(
@@ -355,10 +356,10 @@ fun DiscoverScreen(
                                             state.searchHistory.forEach { keyword ->
                                                 Row(
                                                     modifier = Modifier
-                                                        .clip(CircleShape)
+                                                        .clip(WeilanRadius.TagShape)
                                                         .background(colors.surface2)
                                                         .clickable { submitSearch(keyword) }
-                                                        .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                                                        .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                                 ) {
@@ -396,7 +397,7 @@ fun DiscoverScreen(
                             state.hotBoardTabs.forEach { board ->
                                 val selected = state.activeHotBoard.containerId == board.containerId
                                 Surface(
-                                    shape = CircleShape,
+                                    shape = WeilanRadius.TagShape,
                                     color = if (selected) colors.accent else colors.surface,
                                     border = if (selected) null else BorderStroke(1.dp, colors.border),
                                     modifier = Modifier.clickable { viewModel.selectHotBoardTab(board) }
@@ -416,7 +417,7 @@ fun DiscoverScreen(
                     // Editorial Hot Search Card
                     item {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = WeilanRadius.CardShape,
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier.fillMaxWidth()
@@ -478,7 +479,7 @@ fun DiscoverScreen(
                                                         Spacer(Modifier.width(6.dp))
                                                         Box(
                                                             modifier = Modifier
-                                                                .clip(RoundedCornerShape(6.dp))
+                                                                .clip(WeilanRadius.MicroShape)
                                                                 .background(colors.accentSoft)
                                                                 .padding(horizontal = 5.dp, vertical = 0.5.dp)
                                                         ) {

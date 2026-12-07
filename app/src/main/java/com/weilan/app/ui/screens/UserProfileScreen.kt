@@ -3,6 +3,7 @@ package com.weilan.app.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +60,7 @@ import com.weilan.app.ui.components.UserBadgesRow
 import com.weilan.app.ui.components.WeiboNetworkImage
 import com.weilan.app.ui.components.WeiboPostCard
 import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.WeilanRadius
 
 private enum class UserProfileTab(val label: String) {
     ABOUT("关于"),
@@ -189,7 +191,7 @@ fun UserProfileScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(WeilanRadius.PillShape)
                                     .background(colors.surface)
                                     .clickable {
                                         if (user.isLive && !user.liveRoomUrl.isNullOrBlank()) {
@@ -205,7 +207,6 @@ fun UserProfileScreen(
                                     startColor = Color(0xFF4F46E5),
                                     endColor = Color(0xFF06B6D4),
                                     size = 64.dp,
-                                    cornerRadius = 17.dp,
                                     avatarUrl = user.avatarUrl,
                                     isLive = user.isLive
                                 )
@@ -314,14 +315,14 @@ fun UserProfileScreen(
                 UserProfileTab.ABOUT -> {
                     item {
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = WeilanRadius.CardShape,
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp)
+                                .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 10.dp)
                         ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(modifier = Modifier.padding(WeilanRadius.CardInnerPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 AboutRow("微博 UID", user.uid)
                                 AboutRow("性别", user.gender)
                                 AboutRow("所在地", user.location)
@@ -354,7 +355,8 @@ fun UserProfileScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .aspectRatio(1f)
-                                            .clip(RoundedCornerShape(8.dp)),
+                                            .clip(WeilanRadius.MicroShape)
+                                            .border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, WeilanRadius.MicroShape),
                                         onClick = { viewModel.openLightbox(post.id, idx) }
                                     )
                                 }
@@ -378,12 +380,12 @@ fun UserProfileScreen(
                     } else {
                         items(superTopics) { topic ->
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = WeilanRadius.CardShape,
                                 color = colors.surface,
                                 border = BorderStroke(1.dp, colors.border),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                                    .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp)
                                     .clickable {
                                         viewModel.closeUserProfile()
                                         viewModel.selectTab(MainTab.DISCOVER)

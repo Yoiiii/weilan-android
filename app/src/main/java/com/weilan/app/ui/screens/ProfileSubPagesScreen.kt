@@ -44,6 +44,7 @@ import com.weilan.app.ui.components.GradientAvatar
 import com.weilan.app.ui.components.UserBadgesRow
 import com.weilan.app.ui.components.WeiboPostCard
 import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.WeilanRadius
 
 @Composable
 fun ProfileSubPageScreen(
@@ -132,7 +133,7 @@ fun ProfileSubPageScreen(
                 ) {
                     items(state.profileUsers, key = { it.uid }) { user ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = WeilanRadius.CardShape,
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier

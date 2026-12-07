@@ -81,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.weilan.app.ui.components.LocalOpenInAppUrl
+import com.weilan.app.ui.theme.WeilanRadius
 import com.weilan.app.ui.screens.ChatDetailScreen
 import com.weilan.app.ui.screens.ComposeScreen
 import com.weilan.app.ui.screens.DiscoverScreen
@@ -201,7 +202,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
         ) {
             FloatingActionButton(
                 onClick = { viewModel.setComposeOpen(true) },
-                shape = RoundedCornerShape(18.dp),
+                shape = WeilanRadius.PillShape,
                 containerColor = colors.accent,
                 contentColor = colors.accentOn,
                 elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
@@ -558,7 +559,7 @@ private fun ComposeModalSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = WeilanRadius.SheetTopShape
     ) {
         Column(
             modifier = Modifier
@@ -574,7 +575,7 @@ private fun ComposeModalSheet(
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(WeilanRadius.InnerShape)
                         .background(colors.surface2)
                         .clickable(onClick = onDismiss)
                         .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -601,7 +602,7 @@ private fun ComposeModalSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(132.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(WeilanRadius.InnerShape)
                     .background(colors.surface2)
                     .padding(14.dp),
                 decorationBox = { innerTextField ->
@@ -630,7 +631,7 @@ private fun ComposeModalSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(WeilanRadius.TagShape)
                             .background(colors.surface2)
                             .clickable { text += "#MaterialYou# " }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -639,7 +640,7 @@ private fun ComposeModalSheet(
                     }
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(WeilanRadius.TagShape)
                             .background(colors.surface2)
                             .clickable { text += "@微澜客户端 " }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -670,7 +671,7 @@ private fun PostMoreActionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = WeilanRadius.SheetTopShape
     ) {
         Column(
             modifier = Modifier
@@ -744,7 +745,7 @@ private fun ActionSheetRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(WeilanRadius.InnerShape)
             .background(colors.surface2)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 13.dp),

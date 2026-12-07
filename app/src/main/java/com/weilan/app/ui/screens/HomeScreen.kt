@@ -48,6 +48,7 @@ import com.weilan.app.ui.WeilanUiState
 import com.weilan.app.ui.WeilanViewModel
 import com.weilan.app.ui.components.WeiboPostCard
 import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.WeilanRadius
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -144,7 +145,7 @@ fun HomeScreen(
                         expanded = filterMenuExpanded,
                         onDismissRequest = { filterMenuExpanded = false },
                         containerColor = colors.surface,
-                        shape = RoundedCornerShape(16.dp)
+                        shape = WeilanRadius.SheetShape
                     ) {
                         FeedFilter.entries.forEach { filter ->
                             val active = state.feedFilter == filter

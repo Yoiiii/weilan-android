@@ -1,5 +1,7 @@
 package com.weilan.app.ui.theme
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -9,7 +11,38 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/**
+ * 全站「紧凑精致」5 阶圆角阶梯规范 (Zero Rogue Radius Tokens)
+ * - Micro (4.dp): 九宫格单图瓦片、图片角标、作者/热搜微标签、私信连续气泡内角
+ * - Tag   (6.dp): 小型筛选标签、分段控件内按钮
+ * - Inner (8.dp): 卡片内单图、视频封面、引用框/长文框/楼中楼框、常规按钮与输入框
+ * - Card  (12.dp): 全站主卡片容器（左右外边距 10.dp、内边距 12.dp）、私信气泡外角
+ * - Sheet (16.dp): 底部弹窗顶圆角 / 浮层菜单全圆角
+ * - Pill  (999.dp / CircleShape): 头像、搜索框、发布/关注等核心行动按钮与悬浮 Dock
+ */
+object WeilanRadius {
+    val Micro = 4.dp
+    val Tag = 6.dp
+    val Inner = 8.dp
+    val Card = 12.dp
+    val Sheet = 16.dp
+    val Pill = 999.dp
+
+    val MicroShape = RoundedCornerShape(Micro)
+    val TagShape = RoundedCornerShape(Tag)
+    val InnerShape = RoundedCornerShape(Inner)
+    val CardShape = RoundedCornerShape(Card)
+    val SheetShape = RoundedCornerShape(Sheet)
+    val SheetTopShape = RoundedCornerShape(topStart = Sheet, topEnd = Sheet)
+    val PillShape = CircleShape
+
+    val CardHorizontalMargin = 10.dp
+    val CardInnerPadding = 12.dp
+    val MediaStrokeWidth = 0.5.dp
+}
 
 enum class WeilanAccent(
     val displayName: String,
@@ -154,6 +187,7 @@ data class WeilanColors(
     val glass: Color,
     val dockBg: Color,
     val border: Color,
+    val mediaStroke: Color,
     val divider: Color,
     val textPrimary: Color,
     val textSecondary: Color,
@@ -180,6 +214,7 @@ val LocalWeilanColors = staticCompositionLocalOf {
         glass = Color(0xD60A0C10),
         dockBg = Color(0xE6181B22),
         border = Color(0x14FFFFFF),
+        mediaStroke = Color(0x1AFFFFFF),
         divider = Color(0x12FFFFFF),
         textPrimary = Color(0xFFF4F5F7),
         textSecondary = Color(0xFFA2A8B6),
@@ -207,6 +242,7 @@ fun WeilanTheme(
             glass = Color(0xD90A0C10),
             dockBg = Color(0xEB181B22),
             border = Color(0x14FFFFFF),
+            mediaStroke = Color(0x1AFFFFFF),
             divider = Color(0x12FFFFFF),
             textPrimary = Color(0xFFF4F5F7),
             textSecondary = Color(0xFFA2A8B6),
@@ -224,6 +260,7 @@ fun WeilanTheme(
             glass = Color(0xDCFFFFFF),
             dockBg = Color(0xEDFFFFFF),
             border = Color(0x140F172A),
+            mediaStroke = Color(0x140F172A),
             divider = Color(0x0F0F172A),
             textPrimary = Color(0xFF101318),
             textSecondary = Color(0xFF4E5564),

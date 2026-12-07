@@ -81,6 +81,7 @@ import com.weilan.app.data.WeiboPost
 import com.weilan.app.ui.theme.FeedLayoutStyle
 import com.weilan.app.ui.theme.LocalWeilanColors
 import com.weilan.app.ui.theme.LocalWeilanPrefs
+import com.weilan.app.ui.theme.WeilanRadius
 
 private val TOPIC_OR_MENTION_REGEX = Regex("(#[^#]+#|@[^\\s]+)")
 private val RAW_URL_REGEX = Regex("https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+")
@@ -120,7 +121,8 @@ fun GradientAvatar(
     avatarUrl: String? = null,
     isLive: Boolean = false
 ) {
-    val shape = if (cornerRadius != null) RoundedCornerShape(cornerRadius) else CircleShape
+    val colors = LocalWeilanColors.current
+    val shape = if (cornerRadius != null) RoundedCornerShape(cornerRadius) else WeilanRadius.PillShape
     val liveBrush = Brush.linearGradient(listOf(Color(0xFFFF2D55), Color(0xFFFF6B35)))
 
     Box(contentAlignment = Alignment.Center) {
@@ -148,7 +150,10 @@ fun GradientAvatar(
                 .size(size)
                 .clip(shape)
                 .background(Brush.linearGradient(listOf(startColor, endColor)))
-                .let { if (isLive) it.border(1.8.dp, liveBrush, shape) else it },
+                .let {
+                    if (isLive) it.border(1.8.dp, liveBrush, shape)
+                    else it.border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, shape)
+                },
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -170,7 +175,7 @@ fun GradientAvatar(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(WeilanRadius.MicroShape)
                     .background(liveBrush)
                     .padding(horizontal = 4.dp, vertical = 1.dp)
             ) {
@@ -213,7 +218,7 @@ fun UserBadgesRow(
         Spacer(Modifier.width(4.dp))
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(5.dp))
+                .clip(WeilanRadius.MicroShape)
                 .background(bgColor)
                 .padding(horizontal = 4.5.dp, vertical = 0.5.dp)
         ) {
@@ -425,7 +430,7 @@ fun MediaArtTile(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(WeilanRadius.MicroShape)
                     .background(Color(0x80000000))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
@@ -447,7 +452,9 @@ fun BentoMediaGrid(
     onImageClick: (Int) -> Unit
 ) {
     if (mediaArts.isEmpty()) return
-    val outerShape = RoundedCornerShape(7.dp)
+    val colors = LocalWeilanColors.current
+    val singleShape = WeilanRadius.InnerShape
+    val tileShape = WeilanRadius.MicroShape
     when {
         mediaArts.size == 1 -> {
             val art = mediaArts[0]
@@ -460,7 +467,8 @@ fun BentoMediaGrid(
                     modifier = Modifier
                         .fillMaxWidth(0.68f)
                         .height(270.dp)
-                        .clip(outerShape),
+                        .clip(singleShape)
+                        .border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, singleShape),
                     onClick = { onImageClick(0) }
                 )
             } else {
@@ -481,7 +489,9 @@ fun BentoMediaGrid(
                     art = art,
                     contentScale = ContentScale.Fit,
                     useNeutralBg = true,
-                    modifier = singleModifier.clip(outerShape),
+                    modifier = singleModifier
+                        .clip(singleShape)
+                        .border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, singleShape),
                     onClick = { onImageClick(0) }
                 )
             }
@@ -489,15 +499,13 @@ fun BentoMediaGrid(
         mediaArts.size == 2 || mediaArts.size == 4 -> {
             val rows = mediaArts.chunked(2)
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(outerShape),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 rows.forEachIndexed { rIdx, row ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         row.forEachIndexed { cIdx, art ->
                             val index = rIdx * 2 + cIdx
@@ -508,7 +516,9 @@ fun BentoMediaGrid(
                                 useNeutralBg = true,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(if (mediaArts.size == 2) 0.95f else 1.15f),
+                                    .aspectRatio(if (mediaArts.size == 2) 0.95f else 1.15f)
+                                    .clip(tileShape)
+                                    .border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, tileShape),
                                 onClick = { onImageClick(index) }
                             )
                         }
@@ -519,15 +529,13 @@ fun BentoMediaGrid(
         else -> {
             val rows = mediaArts.take(9).chunked(3)
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(outerShape),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 rows.forEachIndexed { rIdx, row ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         row.forEachIndexed { cIdx, art ->
                             val index = rIdx * 3 + cIdx
@@ -538,7 +546,9 @@ fun BentoMediaGrid(
                                 useNeutralBg = true,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f),
+                                    .aspectRatio(1f)
+                                    .clip(tileShape)
+                                    .border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, tileShape),
                                 onClick = { onImageClick(index) }
                             )
                         }
@@ -567,9 +577,9 @@ fun QuotePostBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(WeilanRadius.InnerShape)
             .background(quoteBg)
-            .border(0.8.dp, colors.border, RoundedCornerShape(8.dp))
+            .border(0.8.dp, colors.border, WeilanRadius.InnerShape)
             .animateContentSize()
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -593,7 +603,7 @@ fun QuotePostBlock(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(WeilanRadius.MicroShape)
                             .clickable(onClick = onExpandClick)
                             .padding(vertical = 2.dp, horizontal = 2.dp)
                     )
@@ -610,7 +620,8 @@ fun QuotePostBlock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(165.dp)
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(WeilanRadius.InnerShape)
+                    .border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, WeilanRadius.InnerShape)
                     .background(Brush.linearGradient(listOf(video.startColor, video.endColor)))
                     .clickable(onClick = onVideoClick)
             ) {
@@ -753,7 +764,7 @@ fun WeiboPostCard(
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(WeilanRadius.MicroShape)
                         .clickable(onClick = onExpandText)
                         .padding(vertical = 2.dp, horizontal = 2.dp)
                 )
@@ -772,7 +783,8 @@ fun WeiboPostCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(180.dp)
-                        .clip(RoundedCornerShape(7.dp))
+                        .clip(WeilanRadius.InnerShape)
+                        .border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, WeilanRadius.InnerShape)
                         .background(Brush.linearGradient(listOf(video.startColor, video.endColor)))
                         .clickable(onClick = onVideoClick)
                 ) {
@@ -820,7 +832,7 @@ fun WeiboPostCard(
                         Spacer(Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(WeilanRadius.MicroShape)
                                 .background(Color(0x88000000))
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
@@ -837,9 +849,9 @@ fun WeiboPostCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(WeilanRadius.InnerShape)
                         .background(colors.surface2)
-                        .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                        .border(1.dp, colors.border, WeilanRadius.InnerShape)
                         .let { mod ->
                             if (!article.url.isNullOrBlank()) {
                                 mod.clickable { openInAppUrl(article.url, article.title) }
@@ -881,7 +893,7 @@ fun WeiboPostCard(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(WeilanRadius.InnerShape)
                         .clickable(onClick = onPostClick)
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
@@ -893,7 +905,7 @@ fun WeiboPostCard(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(WeilanRadius.InnerShape)
                         .clickable(onClick = onRepostClick)
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
@@ -905,7 +917,7 @@ fun WeiboPostCard(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(WeilanRadius.InnerShape)
                         .clickable(onClick = onLikeClick)
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
@@ -943,8 +955,8 @@ fun WeiboPostCard(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            shape = RoundedCornerShape(12.dp),
+                .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp),
+            shape = WeilanRadius.CardShape,
             color = colors.surface,
             border = BorderStroke(1.dp, colors.border)
         ) {

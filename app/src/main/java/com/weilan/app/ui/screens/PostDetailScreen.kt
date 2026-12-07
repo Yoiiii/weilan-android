@@ -56,6 +56,7 @@ import com.weilan.app.ui.components.QuotePostBlock
 import com.weilan.app.ui.components.RichWeiboText
 import com.weilan.app.ui.components.UserBadgesRow
 import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.WeilanRadius
 
 @Composable
 fun PostDetailScreen(
@@ -175,7 +176,7 @@ fun PostDetailScreen(
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(WeilanRadius.MicroShape)
                                 .clickable(onClick = onExpandText)
                                 .padding(vertical = 2.dp, horizontal = 2.dp)
                         )
@@ -334,8 +335,8 @@ private fun CommentItemCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(12.dp),
+            .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp),
+        shape = WeilanRadius.CardShape,
         color = colors.surface,
         border = BorderStroke(1.dp, colors.border)
     ) {
@@ -396,7 +397,7 @@ private fun CommentItemCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(WeilanRadius.InnerShape)
                         .background(colors.surface2)
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -438,7 +439,7 @@ fun SubCommentModalSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = WeilanRadius.SheetTopShape
     ) {
         Column(
             modifier = Modifier
@@ -452,7 +453,7 @@ fun SubCommentModalSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(WeilanRadius.InnerShape)
                     .background(colors.surface2)
                     .padding(12.dp)
             ) {
@@ -463,7 +464,7 @@ fun SubCommentModalSheet(
 
             comment.replies.forEach { reply ->
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = WeilanRadius.InnerShape,
                     color = colors.canvas,
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()
