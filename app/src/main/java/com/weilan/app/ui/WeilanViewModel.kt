@@ -308,12 +308,26 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(isRefreshingFeed = true) }
             val res = api.fetchFriendsTimeline(session.cookie, session.xsrfToken)
             res.onSuccess { data ->
-                _uiState.update {
-                    it.copy(
-                        posts = data.posts,
-                        nextMaxId = data.nextMaxId,
+                _uiState.update { s ->
+                    val oldPosts = s.posts
+                    val oldIds = oldPosts.map { it.id }.toSet()
+                    val freshIds = data.posts.map { it.id }.toSet()
+                    val newCount = data.posts.count { it.id !in oldIds }
+                    val mergedPosts = if (oldPosts.isEmpty()) {
+                        data.posts
+                    } else {
+                        data.posts + oldPosts.filterNot { it.id in freshIds }
+                    }
+                    val toast = when {
+                        oldPosts.isEmpty() -> "已加载 ${data.posts.size} 条微博"
+                        newCount == 0 -> "已是最新，暂无新微博"
+                        else -> "已更新 $newCount 条新微博"
+                    }
+                    s.copy(
+                        posts = mergedPosts,
+                        nextMaxId = if (oldPosts.isEmpty()) data.nextMaxId else (s.nextMaxId ?: data.nextMaxId),
                         isRefreshingFeed = false,
-                        toastMessage = "已更新 ${data.posts.size} 条最新微博"
+                        toastMessage = toast
                     )
                 }
             }.onFailure { err ->
