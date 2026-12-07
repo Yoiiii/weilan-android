@@ -78,6 +78,7 @@ data class WeilanUiState(
     val isSearching: Boolean = false,
     val inboxFilter: String = "全部",
     val posts: List<WeiboPost> = emptyList(),
+    val lastReadDividerBeforePostId: Long? = null,
     val nextMaxId: String? = null,
     val isRefreshingFeed: Boolean = false,
     val isLoadingMore: Boolean = false,
@@ -331,6 +332,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     session = target,
                     savedAccounts = reordered,
                     posts = emptyList(),
+                    lastReadDividerBeforePostId = null,
                     notifications = emptyList(),
                     chats = emptyList(),
                     profileUsers = emptyList(),
@@ -375,6 +377,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     session = StoredSession(),
                     savedAccounts = remaining,
                     posts = emptyList(),
+                    lastReadDividerBeforePostId = null,
                     notifications = emptyList(),
                     chats = emptyList(),
                     profileUsers = emptyList(),
@@ -434,6 +437,12 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     postsToCache = mergedPosts
                     nextMaxIdToCache = resolvedNextMaxId
 
+                    val dividerBeforeId = when {
+                        oldPosts.isNotEmpty() && newCount > 0 -> oldPosts.first().id
+                        oldPosts.isEmpty() -> null
+                        else -> s.lastReadDividerBeforePostId
+                    }
+
                     val toast = when {
                         newCount < 0 -> if (isColdStart) null else "已同步关注时间线"
                         newCount == 0 -> if (isColdStart) null else "已是最新，暂无新微博"
@@ -441,6 +450,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     s.copy(
                         posts = mergedPosts,
+                        lastReadDividerBeforePostId = dividerBeforeId,
                         nextMaxId = resolvedNextMaxId,
                         isRefreshingFeed = false,
                         loadMoreFailed = false,

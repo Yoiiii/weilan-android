@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,11 +26,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -190,6 +191,15 @@ fun HomeScreen(
                 }
             }
             HorizontalDivider(thickness = 0.7.dp, color = colors.border)
+            if (state.isRefreshingFeed && state.isLoggedIn) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp),
+                    color = colors.accent,
+                    trackColor = colors.surface2
+                )
+            }
         }
 
         // Feed List with Pull-to-Refresh
@@ -233,7 +243,7 @@ fun HomeScreen(
                 val info = listState.layoutInfo
                 val total = info.totalItemsCount
                 val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                total > 0 && lastVisible >= total - 3
+                total > 0 && lastVisible >= total - 5
             }
                 .distinctUntilChanged()
                 .collect { nearBottom ->
@@ -276,6 +286,39 @@ fun HomeScreen(
                     }
                 } else {
                     items(posts, key = { it.id }) { post ->
+                        if (state.lastReadDividerBeforePostId != null && post.id == state.lastReadDividerBeforePostId) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .clip(WeilanRadius.PillShape)
+                                    .background(colors.accentSoft)
+                                    .clickable {
+                                        viewModel.selectTab(com.weilan.app.ui.MainTab.HOME)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                HorizontalDivider(
+                                    modifier = Modifier.weight(1f),
+                                    thickness = 0.6.dp,
+                                    color = colors.accent.copy(alpha = 0.28f)
+                                )
+                                Text(
+                                    text = "上次看到这里 · 点击刷新",
+                                    color = colors.accentText,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.weight(1f),
+                                    thickness = 0.6.dp,
+                                    color = colors.accent.copy(alpha = 0.28f)
+                                )
+                            }
+                        }
                         WeiboPostCard(
                             post = post,
                             onPostClick = { viewModel.openDetail(post.id) },
@@ -304,21 +347,45 @@ fun HomeScreen(
                         ) {
                             when {
                                 state.isLoadingMore -> {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
+                                    Surface(
+                                        shape = WeilanRadius.CardShape,
+                                        color = colors.surface,
+                                        border = BorderStroke(1.dp, colors.border),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = WeilanRadius.CardHorizontalMargin)
                                     ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                            color = colors.accent
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = "正在加载更多微博…",
-                                            color = colors.textTertiary,
-                                            fontSize = 12.sp
-                                        )
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(15.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = colors.accent
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    text = "正在加载更多微博…",
+                                                    color = colors.textSecondary,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                            LinearProgressIndicator(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(3.dp)
+                                                    .clip(CircleShape),
+                                                color = colors.accent,
+                                                trackColor = colors.surface2
+                                            )
+                                        }
                                     }
                                 }
                                 state.loadMoreFailed && !state.nextMaxId.isNullOrBlank() -> {
