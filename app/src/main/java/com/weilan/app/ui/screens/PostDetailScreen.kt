@@ -177,12 +177,12 @@ fun PostDetailScreen(
                             isLive = post.isLive
                         )
                         Spacer(Modifier.width(10.dp))
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(post.author, color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(post.author, color = colors.textPrimary, fontSize = 14.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                                 UserBadgesRow(post.verifiedBadge, post.vipLevel, post.isSvip)
                             }
-                            Text("${post.time} · ${post.source}", color = colors.textTertiary, fontSize = 11.5.sp)
+                            Text("${post.time} · ${post.source}", color = colors.textTertiary, fontSize = 11.5.sp, lineHeight = 14.sp)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -382,16 +382,27 @@ private fun CommentItemCard(
                         char = comment.avatarChar,
                         startColor = comment.avatarStart,
                         endColor = comment.avatarEnd,
-                        size = 30.dp,
+                        size = 28.dp,
                         avatarUrl = comment.avatarUrl
                     )
                     Spacer(Modifier.width(8.dp))
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(comment.author, color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = comment.author,
+                                color = colors.textPrimary,
+                                fontSize = 12.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                             UserBadgesRow(comment.verifiedBadge, comment.vipLevel, comment.isSvip)
                         }
-                        Text("${comment.time} · IP属地 ${comment.ipLocation}", color = colors.textTertiary, fontSize = 10.sp)
+                        Text(
+                            text = "${comment.time} · IP属地 ${comment.ipLocation}",
+                            color = colors.textTertiary,
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp
+                        )
                     }
                 }
                 Row(
@@ -566,9 +577,15 @@ fun SubCommentDetailScreen(
                                 avatarUrl = comment.avatarUrl
                             )
                             Spacer(Modifier.width(10.dp))
-                            Column {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(comment.author, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = comment.author,
+                                        color = colors.textPrimary,
+                                        fontSize = 13.sp,
+                                        lineHeight = 16.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                     UserBadgesRow(comment.verifiedBadge, comment.vipLevel, comment.isSvip)
                                     Spacer(Modifier.width(6.dp))
                                     Box(
@@ -577,10 +594,15 @@ fun SubCommentDetailScreen(
                                             .background(colors.accentSoft)
                                             .padding(horizontal = 5.dp, vertical = 1.dp)
                                     ) {
-                                        Text("楼主", color = colors.accentText, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("楼主", color = colors.accentText, fontSize = 9.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
-                                Text("${comment.time} · ${comment.ipLocation}", color = colors.textTertiary, fontSize = 10.5.sp)
+                                Text(
+                                    text = "${comment.time} · ${comment.ipLocation}",
+                                    color = colors.textTertiary,
+                                    fontSize = 10.sp,
+                                    lineHeight = 13.sp
+                                )
                             }
                         }
                         Row(
@@ -707,12 +729,13 @@ fun SubCommentDetailScreen(
                                         avatarUrl = reply.avatarUrl
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Column {
+                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 text = reply.author,
                                                 color = colors.textPrimary,
-                                                fontSize = 12.5.sp,
+                                                fontSize = 12.sp,
+                                                lineHeight = 15.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                             if (reply.isAuthor) {
@@ -723,7 +746,7 @@ fun SubCommentDetailScreen(
                                                         .background(colors.accentSoft)
                                                         .padding(horizontal = 4.dp, vertical = 0.5.dp)
                                                 ) {
-                                                    Text("作者", color = colors.accentText, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                                    Text("作者", color = colors.accentText, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.SemiBold)
                                                 }
                                             }
                                         }
@@ -732,7 +755,12 @@ fun SubCommentDetailScreen(
                                         } else {
                                             reply.time
                                         }
-                                        Text(metaLine, color = colors.textTertiary, fontSize = 10.sp)
+                                        Text(
+                                            text = metaLine,
+                                            color = colors.textTertiary,
+                                            fontSize = 10.sp,
+                                            lineHeight = 13.sp
+                                        )
                                     }
                                 }
                                 Row(
