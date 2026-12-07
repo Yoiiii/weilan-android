@@ -13,8 +13,8 @@ android {
         applicationId = "com.weilan.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "0.9.16"
+        versionCode = 35
+        versionName = "0.9.17"
     }
 
     applicationVariants.all {

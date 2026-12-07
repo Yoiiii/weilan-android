@@ -89,6 +89,7 @@ private val TOPIC_OR_MENTION_REGEX = Regex("(#[^#]+#|@[^\\s]+)")
 private val RAW_URL_REGEX = Regex("https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+")
 
 val LocalOpenInAppUrl = staticCompositionLocalOf<(String, String) -> Unit> { { _, _ -> } }
+val LocalPreferOriginalImage = staticCompositionLocalOf { true }
 
 @Composable
 fun WeiboNetworkImage(
@@ -338,7 +339,8 @@ fun MediaArtTile(
     onClick: (() -> Unit)? = null
 ) {
     val colors = LocalWeilanColors.current
-    val targetUrl = if (preferLarge) (art.largeImageUrl ?: art.imageUrl) else (art.imageUrl ?: art.largeImageUrl)
+    val useOriginal = preferLarge || LocalPreferOriginalImage.current
+    val targetUrl = if (useOriginal) (art.largeImageUrl ?: art.imageUrl) else (art.imageUrl ?: art.largeImageUrl)
     Box(
         modifier = modifier
             .let {

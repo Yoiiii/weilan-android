@@ -352,6 +352,7 @@ fun PostDetailScreen(
                         items(sortedComments, key = { it.id }) { comment ->
                             CommentItemCard(
                                 comment = comment,
+                                onAuthorClick = { if (comment.authorUid.isNotBlank()) onUserClick(comment.authorUid) },
                                 onLike = { onCommentLike(comment.id) },
                                 onReplyClick = { replyTargetAuthor = comment.author },
                                 onExpandReplies = { onOpenSubComments(comment.id) }
@@ -541,6 +542,7 @@ private fun DetailEmptyHint(text: String) {
 @Composable
 private fun CommentItemCard(
     comment: PostComment,
+    onAuthorClick: () -> Unit = {},
     onLike: () -> Unit,
     onReplyClick: () -> Unit,
     onExpandReplies: () -> Unit
@@ -566,7 +568,9 @@ private fun CommentItemCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onAuthorClick)
                 ) {
                     GradientAvatar(
                         char = comment.avatarChar,

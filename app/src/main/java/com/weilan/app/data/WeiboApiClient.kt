@@ -280,6 +280,7 @@ class WeiboApiClient {
                 PostComment(
                     id = obj.long("id") ?: rawCid.toLongOrNull() ?: System.nanoTime(),
                     rawCid = rawCid,
+                    authorUid = user?.str("id") ?: user?.long("id")?.toString().orEmpty(),
                     author = author,
                     avatarChar = author.firstOrNull()?.toString() ?: "微",
                     avatarStart = Color(0xFF4F46E5),
@@ -431,8 +432,13 @@ class WeiboApiClient {
         }
     }
 
-    /** Fetch full unabridged text for a long Weibo post */
-    suspend fun fetchLongText(cookie: String, xsrf: String, mid: String): Result<String> = withContext(Dispatchers.IO) {
+    data class LongTextResult(
+        val text: String,
+        val inlineLinks: List<InlineLink>
+    )
+
+    /** Fetch full unabridged text + inline links for a long Weibo post */
+    suspend fun fetchLongText(cookie: String, xsrf: String, mid: String): Result<LongTextResult> = withContext(Dispatchers.IO) {
         runCatching {
             if (mid.isBlank()) error("缺少微博 ID")
             val url = "https://m.weibo.cn/statuses/extend?id=$mid"
@@ -440,7 +446,75 @@ class WeiboApiClient {
                 ?: error("获取长文失败")
             val longHtml = root.obj("data")?.str("longTextContent")
             if (longHtml.isNullOrBlank()) error("未返回完整正文")
-            cleanHtml(longHtml)
+            LongTextResult(
+                text = cleanHtml(longHtml),
+                inlineLinks = extractInlineLinks(longHtml)
+            )
+        }
+    }
+
+    /** Like or unlike a Weibo status */
+    suspend fun toggleLikeStatus(
+        cookie: String,
+        xsrf: String,
+        postMid: String,
+        like: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val endpoint = if (like) "https://m.weibo.cn/api/attitudes/create" else "https://m.weibo.cn/api/attitudes/destroy"
+            val form = FormBody.Builder()
+                .add("id", postMid)
+                .add("attitude", "heart")
+                .add("st", xsrf)
+                .build()
+            val req = buildRequest(endpoint, cookie, xsrf).post(form).build()
+            val resp = executeJson(req) ?: error(if (like) "点赞失败" else "取消点赞失败")
+            if ((resp.int("ok") ?: 0) != 1) {
+                error(resp.str("msg") ?: if (like) "点赞失败" else "取消点赞失败")
+            }
+        }
+    }
+
+    /** Repost a Weibo status with optional commentary */
+    suspend fun repostStatus(
+        cookie: String,
+        xsrf: String,
+        postMid: String,
+        content: String = ""
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val form = FormBody.Builder()
+                .add("id", postMid)
+                .add("mid", postMid)
+                .add("content", content.ifBlank { "转发微博" })
+                .add("st", xsrf)
+                .build()
+            val req = buildRequest("https://m.weibo.cn/api/statuses/repost", cookie, xsrf).post(form).build()
+            val resp = executeJson(req) ?: error("转发请求失败")
+            if ((resp.int("ok") ?: 0) != 1) {
+                error(resp.str("msg") ?: "转发失败，可能需要重新登录")
+            }
+        }
+    }
+
+    /** Bookmark or unbookmark a Weibo status */
+    suspend fun toggleFavoriteStatus(
+        cookie: String,
+        xsrf: String,
+        postMid: String,
+        favorite: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val endpoint = if (favorite) "https://m.weibo.cn/api/favorites/create" else "https://m.weibo.cn/api/favorites/destroy"
+            val form = FormBody.Builder()
+                .add("id", postMid)
+                .add("st", xsrf)
+                .build()
+            val req = buildRequest(endpoint, cookie, xsrf).post(form).build()
+            val resp = executeJson(req) ?: error(if (favorite) "收藏失败" else "取消收藏失败")
+            if ((resp.int("ok") ?: 0) != 1) {
+                error(resp.str("msg") ?: if (favorite) "收藏失败" else "取消收藏失败")
+            }
         }
     }
 

@@ -403,9 +403,12 @@ fun ChatDetailScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("今天 15:54", color = colors.textTertiary, fontSize = 10.5.sp)
+            val firstTime = chat.messages.firstOrNull()?.time.orEmpty()
+            if (firstTime.isNotBlank()) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(firstTime, color = colors.textTertiary, fontSize = 10.5.sp)
+                    }
                 }
             }
             itemsIndexed(chat.messages, key = { _, m -> m.id }) { idx, msg ->

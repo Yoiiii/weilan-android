@@ -109,6 +109,7 @@ data class WeilanUiState(
     val activeVideoPostId: Long? = null,
     val activeChatId: String? = null,
     val activeMenuPostId: Long? = null,
+    val activeRepostPostId: Long? = null,
     val composeOpen: Boolean = false,
     val isPublishing: Boolean = false,
     val loginScreenOpen: Boolean = false,
@@ -594,22 +595,74 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun toggleLike(postId: Long) = updatePostAcrossLists(postId) { p ->
-        p.copy(liked = !p.liked, likes = if (p.liked) p.likes - 1 else p.likes + 1)
+    fun toggleLike(postId: Long) {
+        val state = _uiState.value
+        val post = state.findPostById(postId) ?: return
+        val newLiked = !post.liked
+        updatePostAcrossLists(postId) { p ->
+            p.copy(liked = newLiked, likes = (if (newLiked) p.likes + 1 else p.likes - 1).coerceAtLeast(0))
+        }
+        if (state.isLoggedIn && post.rawMid.isNotBlank()) {
+            viewModelScope.launch {
+                api.toggleLikeStatus(state.session.cookie, state.session.xsrfToken, post.rawMid, newLiked)
+                    .onFailure { err ->
+                        // Rollback optimistic update on failure
+                        updatePostAcrossLists(postId) { p ->
+                            p.copy(liked = !newLiked, likes = (if (newLiked) p.likes - 1 else p.likes + 1).coerceAtLeast(0))
+                        }
+                        showToast(err.message ?: "点赞同步失败")
+                    }
+            }
+        }
     }
 
     fun repost(postId: Long) {
+        val state = _uiState.value
+        if (!state.isLoggedIn) {
+            openLoginScreen()
+            return
+        }
+        _uiState.update { it.copy(activeRepostPostId = postId) }
+    }
+
+    fun closeRepostSheet() = _uiState.update { it.copy(activeRepostPostId = null) }
+
+    fun submitRepost(postId: Long, comment: String) {
+        val state = _uiState.value
+        val post = state.findPostById(postId) ?: return
+        _uiState.update { it.copy(activeRepostPostId = null) }
         updatePostAcrossLists(postId) { p -> p.copy(reposts = p.reposts + 1) }
-        showToast("已快转到主页")
+        if (state.isLoggedIn && post.rawMid.isNotBlank()) {
+            viewModelScope.launch {
+                api.repostStatus(state.session.cookie, state.session.xsrfToken, post.rawMid, comment.trim())
+                    .onSuccess { showToast("转发成功") }
+                    .onFailure { err ->
+                        updatePostAcrossLists(postId) { p -> p.copy(reposts = (p.reposts - 1).coerceAtLeast(0)) }
+                        showToast(err.message ?: "转发失败")
+                    }
+            }
+        } else {
+            showToast("已快转到主页")
+        }
     }
 
     fun toggleBookmark(postId: Long) {
-        var saved = false
-        updatePostAcrossLists(postId) { p ->
-            saved = !p.bookmarked
-            p.copy(bookmarked = saved)
+        val state = _uiState.value
+        val post = state.findPostById(postId) ?: return
+        val saved = !post.bookmarked
+        updatePostAcrossLists(postId) { p -> p.copy(bookmarked = saved) }
+        if (state.isLoggedIn && post.rawMid.isNotBlank()) {
+            viewModelScope.launch {
+                api.toggleFavoriteStatus(state.session.cookie, state.session.xsrfToken, post.rawMid, saved)
+                    .onSuccess { showToast(if (saved) "已加入收藏夹" else "已取消收藏") }
+                    .onFailure { err ->
+                        updatePostAcrossLists(postId) { p -> p.copy(bookmarked = !saved) }
+                        showToast(err.message ?: "收藏操作失败")
+                    }
+            }
+        } else {
+            showToast(if (saved) "已加入收藏夹" else "已取消收藏")
         }
-        showToast(if (saved) "已加入收藏夹" else "已取消收藏")
     }
 
     fun expandLongText(postId: Long, isQuote: Boolean = false) {
@@ -619,12 +672,14 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         if (targetMid.isBlank()) return
         viewModelScope.launch {
             val res = api.fetchLongText(state.session.cookie, state.session.xsrfToken, targetMid)
-            res.onSuccess { fullText ->
+            res.onSuccess { result ->
                 updatePostAcrossLists(postId) { p ->
                     if (isQuote) {
-                        p.copy(quote = p.quote?.copy(text = fullText, isExpanded = true))
+                        val mergedLinks = (p.quote?.inlineLinks.orEmpty() + result.inlineLinks).distinctBy { it.label to it.url }
+                        p.copy(quote = p.quote?.copy(text = result.text, inlineLinks = mergedLinks, isExpanded = true))
                     } else {
-                        p.copy(text = fullText, isExpanded = true)
+                        val mergedLinks = (p.inlineLinks + result.inlineLinks).distinctBy { it.label to it.url }
+                        p.copy(text = result.text, inlineLinks = mergedLinks, isExpanded = true)
                     }
                 }
             }.onFailure { err ->
@@ -907,8 +962,22 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun repostSubComment(postId: Long, reply: SubComment) {
+        val state = _uiState.value
+        val post = state.findPostById(postId) ?: return
+        if (!state.isLoggedIn) {
+            openLoginScreen()
+            return
+        }
+        val quoteContent = "//@${reply.author}:${reply.text}"
         updatePostAcrossLists(postId) { it.copy(reposts = it.reposts + 1) }
-        showToast("已转发 @${reply.author} 的回复")
+        viewModelScope.launch {
+            api.repostStatus(state.session.cookie, state.session.xsrfToken, post.rawMid, quoteContent)
+                .onSuccess { showToast("已转发 @${reply.author} 的回复") }
+                .onFailure { err ->
+                    updatePostAcrossLists(postId) { it.copy(reposts = (it.reposts - 1).coerceAtLeast(0)) }
+                    showToast(err.message ?: "转发失败")
+                }
+        }
     }
 
     fun reportSubComment(postId: Long, commentId: Long, replyId: Long) {

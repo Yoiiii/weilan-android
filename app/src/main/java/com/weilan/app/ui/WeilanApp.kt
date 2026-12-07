@@ -85,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.weilan.app.ui.components.LocalOpenInAppUrl
+import com.weilan.app.ui.components.LocalPreferOriginalImage
 import com.weilan.app.ui.theme.WeilanRadius
 import com.weilan.app.ui.screens.ChatDetailScreen
 import com.weilan.app.ui.screens.ComposeScreen
@@ -109,6 +110,7 @@ import kotlinx.coroutines.delay
 fun WeilanApp(viewModel: WeilanViewModel) {
     val state by viewModel.uiState.collectAsState()
     val colors = LocalWeilanColors.current
+    val context = LocalContext.current
 
     // Auto-dismiss toast
     LaunchedEffect(state.toastMessage) {
@@ -126,15 +128,16 @@ fun WeilanApp(viewModel: WeilanViewModel) {
         enabled = state.loginScreenOpen ||
             state.activeWebPage != null ||
             state.composeOpen ||
+            state.activeRepostPostId != null ||
             state.activeLiveRoom != null ||
             state.standaloneImage != null ||
             state.lightbox != null ||
             state.activeVideoPostId != null ||
+            state.activeUserProfile != null ||
+            state.isLoadingUserProfile ||
             state.activeSubComment != null ||
             state.activeDetailPostId != null ||
             state.activeChatId != null ||
-            state.activeUserProfile != null ||
-            state.isLoadingUserProfile ||
             state.activeProfileSubPage != null ||
             hasActiveDiscoverSearch ||
             state.currentTab != MainTab.HOME
@@ -143,14 +146,15 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             state.loginScreenOpen -> viewModel.closeLoginScreen()
             state.activeWebPage != null -> viewModel.closeInAppWeb()
             state.composeOpen -> viewModel.setComposeOpen(false)
+            state.activeRepostPostId != null -> viewModel.closeRepostSheet()
             state.activeLiveRoom != null -> viewModel.closeLiveRoom()
             state.standaloneImage != null -> viewModel.closeStandaloneImage()
             state.lightbox != null -> viewModel.closeLightbox()
             state.activeVideoPostId != null -> viewModel.closeVideo()
+            state.activeUserProfile != null || state.isLoadingUserProfile -> viewModel.closeUserProfile()
             state.activeSubComment != null -> viewModel.closeSubCommentSheet()
             state.activeDetailPostId != null -> viewModel.closeDetail()
             state.activeChatId != null -> viewModel.closeChat()
-            state.activeUserProfile != null || state.isLoadingUserProfile -> viewModel.closeUserProfile()
             state.activeProfileSubPage != null -> viewModel.closeProfileSubPage()
             hasActiveDiscoverSearch -> viewModel.clearSearch()
             state.currentTab != MainTab.HOME -> viewModel.selectTab(MainTab.HOME)
@@ -172,7 +176,8 @@ fun WeilanApp(viewModel: WeilanViewModel) {
     ) + fadeOut(tween(170))
 
     CompositionLocalProvider(
-        LocalOpenInAppUrl provides { url, title -> viewModel.openInAppWeb(url, title) }
+        LocalOpenInAppUrl provides { url, title -> viewModel.openInAppWeb(url, title) },
+        LocalPreferOriginalImage provides state.wifiOriginalImage
     ) {
     Box(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
         // 1. Primary 4-Tab Content with Directional Fluid Transition
@@ -238,15 +243,6 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             }
         }
 
-        // 3.6 Any User Profile Page (Click Avatar)
-        AnimatedVisibility(
-            visible = state.activeUserProfile != null || state.isLoadingUserProfile,
-            enter = pushEnter,
-            exit = pushExit
-        ) {
-            UserProfileScreen(state = state, viewModel = viewModel)
-        }
-
         // 4. Post Detail Slide-Over Screen
         val detailPost = state.activeDetailPostId?.let { id -> state.findPostById(id) }
         AnimatedVisibility(
@@ -277,9 +273,28 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                     onCommentLike = { cId -> viewModel.toggleCommentLike(post.id, cId) },
                     onOpenSubComments = { cId -> viewModel.openSubCommentSheet(post.id, cId) },
                     onSendComment = { txt, target -> viewModel.addComment(post.id, txt, target) },
-                    onShareClick = { viewModel.showToast("已复制微博链接") }
+                    onShareClick = {
+                        val shareUrl = "https://m.weibo.cn/detail/${post.rawMid}"
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("weibo_url", shareUrl))
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "${post.author}：${post.text.take(60)} $shareUrl")
+                        }
+                        context.startActivity(Intent.createChooser(intent, "分享微博"))
+                        viewModel.showToast("已复制微博链接")
+                    }
                 )
             }
+        }
+
+        // 4.5 Any User Profile Page (Above PostDetail so clicking avatar inside a post is never obscured)
+        AnimatedVisibility(
+            visible = state.activeUserProfile != null || state.isLoadingUserProfile,
+            enter = pushEnter,
+            exit = pushExit
+        ) {
+            UserProfileScreen(state = state, viewModel = viewModel)
         }
 
         // 5. DM Chat Slide-Over Screen
@@ -458,6 +473,16 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                     viewModel.closePostMenu()
                     viewModel.showToast("已复制微博正文")
                 }
+            )
+        }
+
+        // 9.6 Repost Bottom Sheet (带转发语真实转发)
+        val repostTarget = state.activeRepostPostId?.let { id -> state.findPostById(id) }
+        if (repostTarget != null) {
+            RepostModalSheet(
+                post = repostTarget,
+                onDismiss = { viewModel.closeRepostSheet() },
+                onSubmit = { comment -> viewModel.submitRepost(repostTarget.id, comment) }
             )
         }
 
@@ -746,9 +771,10 @@ private fun DockNavItem(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ComposeModalSheet(
+private fun RepostModalSheet(
+    post: com.weilan.app.data.WeiboPost,
     onDismiss: () -> Unit,
-    onPublish: (String) -> Unit
+    onSubmit: (String) -> Unit
 ) {
     val colors = LocalWeilanColors.current
     var text by remember { mutableStateOf("") }
@@ -779,29 +805,29 @@ private fun ComposeModalSheet(
                 ) {
                     Text("取消", color = colors.textSecondary, fontSize = 12.5.sp)
                 }
-                Text("发布微博", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("转发微博", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(colors.accent)
-                        .clickable { onPublish(text) }
+                        .clickable { onSubmit(text) }
                         .padding(horizontal = 16.dp, vertical = 7.dp)
                 ) {
-                    Text("发布", color = colors.accentOn, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("转发", color = colors.accentOn, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
             BasicTextField(
                 value = text,
                 onValueChange = { text = it },
-                textStyle = TextStyle(color = colors.textPrimary, fontSize = 14.5.sp, lineHeight = 22.sp),
+                textStyle = TextStyle(color = colors.textPrimary, fontSize = 14.sp, lineHeight = 21.sp),
                 cursorBrush = SolidColor(colors.accent),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(132.dp)
+                    .height(104.dp)
                     .clip(WeilanRadius.InnerShape)
                     .background(colors.surface2)
-                    .padding(14.dp),
+                    .padding(12.dp),
                 decorationBox = { innerTextField ->
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -809,10 +835,10 @@ private fun ComposeModalSheet(
                     ) {
                         if (text.isEmpty()) {
                             Text(
-                                text = "分享此刻的想法、影像或灵感…",
+                                text = "说说分享心得…（留空直接快转）",
                                 color = colors.textTertiary,
-                                fontSize = 14.5.sp,
-                                lineHeight = 22.sp
+                                fontSize = 13.5.sp,
+                                lineHeight = 20.sp
                             )
                         }
                         innerTextField()
@@ -820,32 +846,19 @@ private fun ComposeModalSheet(
                 }
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(WeilanRadius.InnerShape)
+                    .background(colors.canvas)
+                    .padding(10.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(WeilanRadius.TagShape)
-                            .background(colors.surface2)
-                            .clickable { text += "#MaterialYou# " }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text("# 话题", color = colors.textSecondary, fontSize = 12.sp)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(WeilanRadius.TagShape)
-                            .background(colors.surface2)
-                            .clickable { text += "@微澜客户端 " }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text("@ 好友", color = colors.textSecondary, fontSize = 12.sp)
-                    }
-                }
-                Text("${text.length} / 2000", color = colors.textTertiary, fontSize = 11.5.sp)
+                Text(
+                    text = "@${post.author}：${post.text.take(72)}${if (post.text.length > 72) "…" else ""}",
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
             }
         }
     }

@@ -75,6 +75,7 @@ enum class VerifiedBadgeType { NONE, YELLOW_V, RED_V, BLUE_V }
 data class PostComment(
     val id: Long,
     val rawCid: String = id.toString(),
+    val authorUid: String = "",
     val author: String,
     val avatarChar: String,
     val avatarStart: Color,
