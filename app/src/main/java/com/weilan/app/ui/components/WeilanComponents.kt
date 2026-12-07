@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,7 +81,8 @@ fun WeiboNetworkImage(
     url: String,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center
 ) {
     val context = LocalContext.current
     AsyncImage(
@@ -92,6 +94,7 @@ fun WeiboNetworkImage(
             .build(),
         contentDescription = contentDescription,
         contentScale = contentScale,
+        alignment = alignment,
         modifier = modifier
     )
 }
@@ -253,12 +256,18 @@ fun MediaArtTile(
     showBadge: Boolean = true,
     preferLarge: Boolean = false,
     contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
+    useNeutralBg: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
+    val colors = LocalWeilanColors.current
     val targetUrl = if (preferLarge) (art.largeImageUrl ?: art.imageUrl) else (art.imageUrl ?: art.largeImageUrl)
     Box(
         modifier = modifier
-            .background(Brush.linearGradient(listOf(art.startColor, art.midColor, art.endColor)))
+            .let {
+                if (useNeutralBg) it.background(colors.surface2)
+                else it.background(Brush.linearGradient(listOf(art.startColor, art.midColor, art.endColor)))
+            }
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
     ) {
         if (!targetUrl.isNullOrBlank()) {
@@ -266,6 +275,7 @@ fun MediaArtTile(
                 url = targetUrl,
                 contentDescription = art.title,
                 contentScale = contentScale,
+                alignment = alignment,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -370,14 +380,41 @@ fun BentoMediaGrid(
     val outerShape = RoundedCornerShape(16.dp)
     when {
         mediaArts.size == 1 -> {
-            MediaArtTile(
-                art = mediaArts[0],
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(190.dp)
-                    .clip(outerShape),
-                onClick = { onImageClick(0) }
-            )
+            val art = mediaArts[0]
+            if (art.isLongImage) {
+                MediaArtTile(
+                    art = art,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    useNeutralBg = true,
+                    modifier = Modifier
+                        .fillMaxWidth(0.68f)
+                        .height(270.dp)
+                        .clip(outerShape),
+                    onClick = { onImageClick(0) }
+                )
+            } else {
+                val hasGeo = art.width > 0 && art.height > 0
+                val ratio = if (hasGeo) art.width.toFloat() / art.height.toFloat() else 0f
+                val singleModifier = when {
+                    hasGeo && ratio >= 1f -> Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(ratio.coerceIn(1f, 2.5f))
+                    hasGeo && ratio < 1f -> Modifier
+                        .fillMaxWidth(if (ratio < 0.72f) 0.72f else 0.85f)
+                        .aspectRatio(ratio.coerceIn(0.45f, 1f))
+                    else -> Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 340.dp)
+                }
+                MediaArtTile(
+                    art = art,
+                    contentScale = ContentScale.Fit,
+                    useNeutralBg = true,
+                    modifier = singleModifier.clip(outerShape),
+                    onClick = { onImageClick(0) }
+                )
+            }
         }
         mediaArts.size == 2 || mediaArts.size == 4 -> {
             val rows = mediaArts.chunked(2)
@@ -396,6 +433,9 @@ fun BentoMediaGrid(
                             val index = rIdx * 2 + cIdx
                             MediaArtTile(
                                 art = art,
+                                contentScale = if (art.isLongImage) ContentScale.Crop else ContentScale.Fit,
+                                alignment = if (art.isLongImage) Alignment.TopCenter else Alignment.Center,
+                                useNeutralBg = true,
                                 modifier = Modifier
                                     .weight(1f)
                                     .aspectRatio(if (mediaArts.size == 2) 0.95f else 1.15f),
@@ -423,6 +463,9 @@ fun BentoMediaGrid(
                             val index = rIdx * 3 + cIdx
                             MediaArtTile(
                                 art = art,
+                                contentScale = if (art.isLongImage) ContentScale.Crop else ContentScale.Fit,
+                                alignment = if (art.isLongImage) Alignment.TopCenter else Alignment.Center,
+                                useNeutralBg = true,
                                 modifier = Modifier
                                     .weight(1f)
                                     .aspectRatio(1f),

@@ -728,6 +728,8 @@ class WeiboApiClient {
                 title = "图片 ${idx + 1}",
                 exif = if (w > 0 && h > 0) "${w} × ${h} · 原图" else "高清原图",
                 badge = badge,
+                width = w,
+                height = h,
                 imageUrl = smallUrl,
                 largeImageUrl = largeUrl
             )

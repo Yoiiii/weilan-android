@@ -8,13 +8,18 @@ data class MediaArt(
     val title: String,
     val exif: String,
     val badge: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
     val startColor: Color = Color(0xFF1E293B),
     val midColor: Color = Color(0xFF334155),
     val endColor: Color = Color(0xFF475569),
     val scene: ArtScene = ArtScene.ARCH,
     val imageUrl: String? = null,
     val largeImageUrl: String? = null
-)
+) {
+    val isLongImage: Boolean
+        get() = badge == "长图" || (width > 0 && height > 0 && height > width * 2.2f)
+}
 
 data class VideoMeta(
     val title: String,
