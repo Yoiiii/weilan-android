@@ -1,6 +1,9 @@
 # 微澜 Weilan — 现代极简 Android 第三方微博客户端
 
 > 基于 **Kotlin + Jetpack Compose (Material 3 Expressive)** 构建的现代安卓第三方微博客户端，追求**极简去噪、流体动效、OLED 真纯黑与高度可定制阅读体验**。
+>
+> - 当前开发版本：**`v0.9.3`**（采用 3 位语义化版本号，正式版 `1.0.0` 发布前统一使用 `0.x.y`）
+> - 完整产品需求与版本迭代记录：[docs/PRD.md](./docs/PRD.md)
 
 ---
 
@@ -82,7 +85,7 @@ weilan-android/
 ```
 构建产物自动按版本号输出至：
 ```text
-app/build/outputs/apk/debug/Weilan-V0.8.apk
+app/build/outputs/apk/debug/Weilan-V0.9.3.apk
 ```
 
 ---
