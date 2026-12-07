@@ -986,8 +986,7 @@ fun WeiboPostCard(
                 .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp),
             shape = WeilanRadius.CardShape,
             color = colors.surface,
-            border = BorderStroke(1.dp, colors.border),
-            shadowElevation = if (prefs.isDark) 0.dp else 1.5.dp
+            border = BorderStroke(1.dp, colors.border)
         ) {
             content()
         }

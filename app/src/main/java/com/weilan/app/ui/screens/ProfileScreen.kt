@@ -139,7 +139,6 @@ fun ProfileScreen(
                     shape = WeilanRadius.CardShape,
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
-                    shadowElevation = if (prefs.isDark) 0.dp else 1.5.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
@@ -180,7 +179,6 @@ fun ProfileScreen(
                                 Surface(
                                     shape = WeilanRadius.PillShape,
                                     color = colors.surface,
-                                    shadowElevation = 4.dp,
                                     modifier = Modifier.let { mod ->
                                         if (state.isLoggedIn && session.avatarUrl.isNotBlank()) {
                                             mod.clickable {
@@ -253,7 +251,6 @@ fun ProfileScreen(
                     shape = WeilanRadius.CardShape,
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
-                    shadowElevation = if (prefs.isDark) 0.dp else 1.5.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -416,7 +413,6 @@ fun ProfileScreen(
                     shape = WeilanRadius.CardShape,
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
-                    shadowElevation = if (prefs.isDark) 0.dp else 1.5.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
@@ -570,8 +566,7 @@ private fun SegmentedChoice(
             .clip(WeilanRadius.TagShape)
             .clickable(onClick = onClick),
         shape = WeilanRadius.TagShape,
-        color = if (selected) colors.surface else Color.Transparent,
-        shadowElevation = if (selected) 2.dp else 0.dp
+        color = if (selected) colors.surface else Color.Transparent
     ) {
         Box(
             modifier = Modifier.padding(vertical = 8.dp),
