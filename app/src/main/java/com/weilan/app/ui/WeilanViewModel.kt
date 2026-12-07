@@ -91,6 +91,7 @@ data class WeilanUiState(
     val isLoadingUserProfile: Boolean = false,
     val activeDetailPostId: Long? = null,
     val isLoadingComments: Boolean = false,
+    val isLoadingSubComments: Boolean = false,
     val commentSort: CommentSort = CommentSort.HOT,
     val activeSubComment: Pair<Long, Long>? = null,
     val lightbox: LightboxState? = null,
@@ -718,11 +719,136 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         showToast("评论已发布")
     }
 
-    fun openSubCommentSheet(postId: Long, commentId: Long) = _uiState.update {
-        it.copy(activeSubComment = postId to commentId)
+    fun openSubCommentSheet(postId: Long, commentId: Long) {
+        val state = _uiState.value
+        val targetComment = state.findPostById(postId)?.comments?.find { it.id == commentId }
+        _uiState.update {
+            it.copy(
+                activeSubComment = postId to commentId,
+                isLoadingSubComments = state.isLoggedIn && targetComment != null
+            )
+        }
+        if (state.isLoggedIn && targetComment != null) {
+            viewModelScope.launch {
+                val res = api.fetchSubComments(
+                    cookie = state.session.cookie,
+                    xsrf = state.session.xsrfToken,
+                    cid = targetComment.rawCid,
+                    parentAuthor = targetComment.author
+                )
+                res.onSuccess { fetched ->
+                    if (fetched.isNotEmpty()) {
+                        updatePostAcrossLists(postId) { p ->
+                            p.copy(
+                                comments = p.comments.map { c ->
+                                    if (c.id == commentId) {
+                                        val existingIds = fetched.map { it.id }.toSet()
+                                        val merged = fetched + c.replies.filterNot { it.id in existingIds }
+                                        c.copy(
+                                            replies = merged,
+                                            totalReplyCount = maxOf(c.totalReplyCount, merged.size)
+                                        )
+                                    } else c
+                                }
+                            )
+                        }
+                    }
+                }
+                _uiState.update { it.copy(isLoadingSubComments = false) }
+            }
+        }
     }
 
-    fun closeSubCommentSheet() = _uiState.update { it.copy(activeSubComment = null) }
+    fun closeSubCommentSheet() = _uiState.update {
+        it.copy(activeSubComment = null, isLoadingSubComments = false)
+    }
+
+    fun toggleSubCommentLike(postId: Long, commentId: Long, replyId: Long) = updatePostAcrossLists(postId) { p ->
+        p.copy(
+            comments = p.comments.map { c ->
+                if (c.id == commentId) {
+                    c.copy(
+                        replies = c.replies.map { r ->
+                            if (r.id == replyId) {
+                                r.copy(liked = !r.liked, likes = if (r.liked) (r.likes - 1).coerceAtLeast(0) else r.likes + 1)
+                            } else r
+                        }
+                    )
+                } else c
+            }
+        )
+    }
+
+    fun addSubCommentReply(postId: Long, commentId: Long, text: String, replyToAuthor: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val state = _uiState.value
+        val post = state.findPostById(postId)
+        if (!state.isLoggedIn) {
+            openLoginScreen()
+            return
+        }
+        if (post != null) {
+            viewModelScope.launch {
+                val content = "回复@$replyToAuthor:$trimmed"
+                val res = api.createComment(state.session.cookie, state.session.xsrfToken, post.rawMid, content)
+                res.onFailure { err ->
+                    _uiState.update { it.copy(toastMessage = err.message ?: "回复同步失败") }
+                }
+            }
+        }
+        val myName = state.session.screenName.ifBlank { "我" }
+        val nowMs = System.currentTimeMillis()
+        val newReply = SubComment(
+            id = nowMs,
+            author = myName,
+            avatarUrl = state.session.avatarUrl.ifBlank { null },
+            isAuthor = false,
+            replyTo = replyToAuthor,
+            time = "刚刚",
+            ipLocation = "本地",
+            text = trimmed,
+            likes = 0,
+            liked = false,
+            createdAtEpoch = nowMs
+        )
+        updatePostAcrossLists(postId) { p ->
+            p.copy(
+                comments = p.comments.map { c ->
+                    if (c.id == commentId) {
+                        c.copy(
+                            replies = listOf(newReply) + c.replies,
+                            totalReplyCount = maxOf(c.totalReplyCount, c.replies.size) + 1
+                        )
+                    } else c
+                },
+                commentsCount = p.commentsCount + 1
+            )
+        }
+        showToast("回复已发布")
+    }
+
+    fun repostSubComment(postId: Long, reply: SubComment) {
+        updatePostAcrossLists(postId) { it.copy(reposts = it.reposts + 1) }
+        showToast("已转发 @${reply.author} 的回复")
+    }
+
+    fun reportSubComment(postId: Long, commentId: Long, replyId: Long) {
+        updatePostAcrossLists(postId) { p ->
+            p.copy(
+                comments = p.comments.map { c ->
+                    if (c.id == commentId) {
+                        val remaining = c.replies.filterNot { it.id == replyId }
+                        c.copy(
+                            replies = remaining,
+                            totalReplyCount = (c.totalReplyCount - 1).coerceAtLeast(remaining.size)
+                        )
+                    } else c
+                }
+            )
+        }
+        showToast("已提交投诉并隐藏该回复")
+    }
 
     // --- Lightbox & Save Original Image ---
     fun openLightbox(postId: Long, index: Int, isQuoteMedia: Boolean = false) = _uiState.update {

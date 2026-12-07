@@ -94,7 +94,7 @@ import com.weilan.app.ui.screens.PostDetailScreen
 import com.weilan.app.ui.screens.ProfileScreen
 import com.weilan.app.ui.screens.ProfileSubPageScreen
 import com.weilan.app.ui.screens.SingleImageLightboxOverlay
-import com.weilan.app.ui.screens.SubCommentModalSheet
+import com.weilan.app.ui.screens.SubCommentDetailScreen
 import com.weilan.app.ui.screens.UserProfileScreen
 import com.weilan.app.ui.screens.VideoPlayerOverlay
 import com.weilan.app.ui.screens.WeiboLoginScreen
@@ -387,13 +387,28 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             )
         }
 
-        // 8. Sub-Comment Bottom Sheet (楼中楼)
-        state.activeSubComment?.let { (postId, commentId) ->
-            val targetComment = state.posts.find { it.id == postId }?.comments?.find { it.id == commentId }
-            if (targetComment != null) {
-                SubCommentModalSheet(
-                    comment = targetComment,
-                    onDismiss = { viewModel.closeSubCommentSheet() }
+        // 8. Full-Screen Sub-Comment Reply Detail Page (回复详情页)
+        val activeSubPair = state.activeSubComment
+        val activeSubCommentObj = activeSubPair?.let { (postId, commentId) ->
+            state.findPostById(postId)?.comments?.find { it.id == commentId }
+        }
+        AnimatedVisibility(
+            visible = activeSubPair != null && activeSubCommentObj != null,
+            enter = pushEnter,
+            exit = pushExit
+        ) {
+            if (activeSubPair != null && activeSubCommentObj != null) {
+                val (postId, commentId) = activeSubPair
+                SubCommentDetailScreen(
+                    comment = activeSubCommentObj,
+                    isLoading = state.isLoadingSubComments,
+                    onBack = { viewModel.closeSubCommentSheet() },
+                    onLikeParent = { viewModel.toggleCommentLike(postId, commentId) },
+                    onLikeReply = { replyId -> viewModel.toggleSubCommentLike(postId, commentId, replyId) },
+                    onSendReply = { txt, targetAuthor -> viewModel.addSubCommentReply(postId, commentId, txt, targetAuthor) },
+                    onRepostReply = { reply -> viewModel.repostSubComment(postId, reply) },
+                    onReportReply = { replyId -> viewModel.reportSubComment(postId, commentId, replyId) },
+                    onShowToast = { msg -> viewModel.showToast(msg) }
                 )
             }
         }

@@ -59,16 +59,22 @@ data class QuotePost(
 data class SubComment(
     val id: Long,
     val author: String,
+    val avatarUrl: String? = null,
     val isAuthor: Boolean = false,
     val replyTo: String,
     val time: String,
-    val text: String
+    val ipLocation: String = "",
+    val text: String,
+    val likes: Int = 0,
+    val liked: Boolean = false,
+    val createdAtEpoch: Long = 0L
 )
 
 enum class VerifiedBadgeType { NONE, YELLOW_V, RED_V, BLUE_V }
 
 data class PostComment(
     val id: Long,
+    val rawCid: String = id.toString(),
     val author: String,
     val avatarChar: String,
     val avatarStart: Color,
@@ -82,6 +88,8 @@ data class PostComment(
     val text: String,
     val likes: Int,
     val liked: Boolean = false,
+    val totalReplyCount: Int = 0,
+    val createdAtEpoch: Long = 0L,
     val replies: List<SubComment> = emptyList()
 )
 

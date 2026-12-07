@@ -24,6 +24,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class TimelineResult(
@@ -264,20 +270,16 @@ class WeiboApiClient {
                 val badge = parseVerifiedBadge(user)
                 val vipLevel = user?.int("mbrank") ?: 0
                 val isSvip = (user?.int("mbtype") ?: 0) >= 12
+                val rawCid = obj.str("id") ?: obj.long("id")?.toString() ?: System.nanoTime().toString()
                 val subList = obj.arr("comments").orEmpty().mapNotNull { subEl ->
                     val sObj = subEl.asObj() ?: return@mapNotNull null
-                    val sAuthor = sObj.obj("user")?.str("screen_name") ?: "微博用户"
-                    SubComment(
-                        id = sObj.long("id") ?: System.nanoTime(),
-                        author = sAuthor,
-                        isAuthor = false,
-                        replyTo = author,
-                        time = formatCreatedAt(sObj.str("created_at").orEmpty()),
-                        text = cleanHtml(sObj.str("text").orEmpty())
-                    )
+                    parseSubComment(sObj, author)
                 }
+                val totalReplyCount = maxOf(obj.int("total_number") ?: 0, subList.size)
+                val rawTime = obj.str("created_at").orEmpty()
                 PostComment(
-                    id = obj.long("id") ?: System.nanoTime(),
+                    id = obj.long("id") ?: rawCid.toLongOrNull() ?: System.nanoTime(),
+                    rawCid = rawCid,
                     author = author,
                     avatarChar = author.firstOrNull()?.toString() ?: "微",
                     avatarStart = Color(0xFF4F46E5),
@@ -286,15 +288,60 @@ class WeiboApiClient {
                     verifiedBadge = badge,
                     vipLevel = vipLevel,
                     isSvip = isSvip,
-                    time = formatCreatedAt(obj.str("created_at").orEmpty()),
+                    time = formatCreatedAt(rawTime),
                     ipLocation = obj.str("source")?.removePrefix("来自")?.trim().orEmpty().ifBlank { "微博" },
                     text = cleanHtml(obj.str("text").orEmpty()),
                     likes = obj.int("like_count") ?: 0,
                     liked = obj.bool("liked") ?: false,
+                    totalReplyCount = totalReplyCount,
+                    createdAtEpoch = parseCreatedAtEpoch(rawTime),
                     replies = subList
                 )
             }
         }
+    }
+
+    /** Fetch full sub-comments (楼中楼回复详情) for a specific parent comment */
+    suspend fun fetchSubComments(
+        cookie: String,
+        xsrf: String,
+        cid: String,
+        parentAuthor: String
+    ): Result<List<SubComment>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://m.weibo.cn/comments/hotFlowChild?cid=$cid&max_id=0&max_id_type=0"
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build())
+                ?: error("获取回复详情失败")
+            val list = root.arr("data") ?: root.obj("data")?.arr("data").orEmpty()
+            list.mapNotNull { el ->
+                val sObj = el.asObj() ?: return@mapNotNull null
+                parseSubComment(sObj, parentAuthor)
+            }
+        }
+    }
+
+    private fun parseSubComment(sObj: JsonObject, parentAuthor: String): SubComment {
+        val sUser = sObj.obj("user")
+        val sAuthor = sUser?.str("screen_name") ?: "微博用户"
+        val sAvatar = fixUrl(sUser?.str("avatar_hd") ?: sUser?.str("profile_image_url").orEmpty())
+        val rawText = cleanHtml(sObj.str("text").orEmpty())
+        val replyMatch = Regex("^回复@([^:：\\s]+)[:：]\\s*").find(rawText)
+        val replyTo = replyMatch?.groupValues?.getOrNull(1)?.ifBlank { parentAuthor } ?: parentAuthor
+        val displayText = if (replyMatch != null) rawText.removePrefix(replyMatch.value).trim() else rawText
+        val rawTime = sObj.str("created_at").orEmpty()
+        return SubComment(
+            id = sObj.long("id") ?: System.nanoTime(),
+            author = sAuthor,
+            avatarUrl = sAvatar.ifBlank { null },
+            isAuthor = false,
+            replyTo = replyTo,
+            time = formatCreatedAt(rawTime),
+            ipLocation = sObj.str("source")?.removePrefix("来自")?.trim().orEmpty(),
+            text = displayText.ifBlank { rawText },
+            likes = sObj.int("like_count") ?: 0,
+            liked = sObj.bool("liked") ?: false,
+            createdAtEpoch = parseCreatedAtEpoch(rawTime)
+        )
     }
 
     /** Upload a photo to Weibo and return pic_id */
@@ -953,12 +1000,69 @@ class WeiboApiClient {
         }
     }
 
+    private fun parseCreatedAtZoned(raw: String): ZonedDateTime? {
+        if (raw.isBlank()) return null
+        val zone = ZoneId.systemDefault()
+        val now = ZonedDateTime.now(zone)
+        // 1. Standard Weibo RFC date: "Mon Dec 07 14:20:00 +0800 2026"
+        runCatching {
+            val fmt = DateTimeFormatter.ofPattern("EEE MMM dd HH:mm:ss Z yyyy", Locale.ENGLISH)
+            return ZonedDateTime.parse(raw.trim(), fmt).withZoneSameInstant(zone)
+        }
+        // 2. Relative Chinese strings returned by mobile API
+        val trimmed = raw.trim()
+        if (trimmed == "刚刚") return now
+        Regex("^(\\d+)秒前$").find(trimmed)?.let {
+            return now.minusSeconds(it.groupValues[1].toLong())
+        }
+        Regex("^(\\d+)分钟前$").find(trimmed)?.let {
+            return now.minusMinutes(it.groupValues[1].toLong())
+        }
+        Regex("^(\\d+)小时前$").find(trimmed)?.let {
+            return now.minusHours(it.groupValues[1].toLong())
+        }
+        Regex("^昨天\\s*(\\d{1,2}):(\\d{2})$").find(trimmed)?.let {
+            val h = it.groupValues[1].toInt().coerceIn(0, 23)
+            val m = it.groupValues[2].toInt().coerceIn(0, 59)
+            return now.minusDays(1).withHour(h).withMinute(m).withSecond(0)
+        }
+        return null
+    }
+
+    private fun parseCreatedAtEpoch(raw: String): Long {
+        return parseCreatedAtZoned(raw)?.toInstant()?.toEpochMilli() ?: 0L
+    }
+
+    /**
+     * 逐级时间格式化：
+     * - < 1 分钟：刚刚
+     * - 1~59 分钟：X分钟前
+     * - 当天 >= 60 分钟：今天 HH:mm
+     * - 同年非今天：MM-dd
+     * - 跨年：yyyy-MM-dd
+     */
     private fun formatCreatedAt(raw: String): String {
         if (raw.isBlank()) return "刚刚"
-        // Standard Weibo mobile format often returns "5分钟前", "昨天 18:20", or RFC date
-        if (raw.length <= 16 && !raw.contains("+0800")) return raw
-        val parts = raw.split(" ")
-        return if (parts.size >= 4) "${parts[1]} ${parts[2]} ${parts[3].take(5)}" else raw
+        val zoned = parseCreatedAtZoned(raw)
+        if (zoned != null) {
+            val zone = ZoneId.systemDefault()
+            val now = ZonedDateTime.now(zone)
+            val diffMin = Duration.between(zoned, now).toMinutes()
+            return when {
+                diffMin < 1L -> "刚刚"
+                diffMin < 60L -> "${diffMin}分钟前"
+                zoned.toLocalDate() == now.toLocalDate() ->
+                    "今天 " + zoned.format(DateTimeFormatter.ofPattern("HH:mm"))
+                zoned.year == now.year ->
+                    zoned.format(DateTimeFormatter.ofPattern("MM-dd"))
+                else ->
+                    zoned.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
+            }
+        }
+        val trimmed = raw.trim()
+        if (trimmed.length <= 16 && !trimmed.contains("+0800")) return trimmed
+        val parts = trimmed.split(" ")
+        return if (parts.size >= 4) "${parts[1]} ${parts[2]} ${parts[3].take(5)}" else trimmed
     }
 
     private fun formatHeat(raw: String): String {

@@ -1,5 +1,8 @@
 package com.weilan.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,9 +28,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,12 +50,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.weilan.app.data.PostComment
+import com.weilan.app.data.SubComment
 import com.weilan.app.data.WeiboPost
 import com.weilan.app.ui.CommentSort
 import com.weilan.app.ui.components.BentoMediaGrid
@@ -84,7 +98,9 @@ fun PostDetailScreen(
     val sortedComments = remember(post.comments, commentSort) {
         when (commentSort) {
             CommentSort.HOT -> post.comments.sortedByDescending { it.likes }
-            CommentSort.TIME -> post.comments.sortedByDescending { it.id }
+            CommentSort.TIME -> post.comments.sortedByDescending {
+                if (it.createdAtEpoch > 0L) it.createdAtEpoch else it.id
+            }
         }
     }
 
@@ -404,13 +420,15 @@ private fun CommentItemCard(
                 modifier = Modifier.clickable(onClick = onReplyClick)
             )
 
-            // Nested Sub-Comments (楼中楼)
-            if (comment.replies.isNotEmpty()) {
+            // Nested Sub-Comments (楼中楼：只展示前 2 条 + 末尾共 N 条回复)
+            val replyTotal = maxOf(comment.totalReplyCount, comment.replies.size)
+            if (replyTotal > 0) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(WeilanRadius.InnerShape)
                         .background(colors.surface2)
+                        .clickable(onClick = onExpandReplies)
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -424,17 +442,13 @@ private fun CommentItemCard(
                             )
                         }
                     }
-                    if (comment.replies.size > 2) {
-                        Text(
-                            text = "展开全部 ${comment.replies.size} 条楼中楼回复 →",
-                            color = colors.accentText,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clickable(onClick = onExpandReplies)
-                                .padding(top = 2.dp)
-                        )
-                    }
+                    Text(
+                        text = "共 ${replyTotal} 条回复 ›",
+                        color = colors.accentText,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
                 }
             }
         }
@@ -443,61 +457,462 @@ private fun CommentItemCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SubCommentModalSheet(
+fun SubCommentDetailScreen(
     comment: PostComment,
-    onDismiss: () -> Unit
+    isLoading: Boolean,
+    onBack: () -> Unit,
+    onLikeParent: () -> Unit,
+    onLikeReply: (Long) -> Unit,
+    onSendReply: (String, String) -> Unit,
+    onRepostReply: (SubComment) -> Unit,
+    onReportReply: (Long) -> Unit,
+    onShowToast: (String) -> Unit
 ) {
     val colors = LocalWeilanColors.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        shape = WeilanRadius.SheetTopShape
+    val context = LocalContext.current
+    var sortMode by remember { mutableStateOf(CommentSort.HOT) }
+    var replyText by remember { mutableStateOf("") }
+    var replyTargetAuthor by remember(comment.id) { mutableStateOf(comment.author) }
+    var selectedReplyForMenu by remember { mutableStateOf<SubComment?>(null) }
+    val focusRequester = remember { FocusRequester() }
+
+    val sortedReplies = remember(comment.replies, sortMode) {
+        when (sortMode) {
+            CommentSort.HOT -> comment.replies.sortedWith(
+                compareByDescending<SubComment> { it.likes }.thenByDescending { it.createdAtEpoch }
+            )
+            CommentSort.TIME -> comment.replies.sortedByDescending {
+                if (it.createdAtEpoch > 0L) it.createdAtEpoch else it.id
+            }
+        }
+    }
+    val replyTotal = maxOf(comment.totalReplyCount, comment.replies.size)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+            .imePadding()
     ) {
+        // Top Bar: Back + Title + Top-Right Reply Button
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .background(colors.glass)
+                .statusBarsPadding()
         ) {
-            Text("楼中楼对话 · ${comment.replies.size} 条回复", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(WeilanRadius.InnerShape)
-                    .background(colors.surface2)
-                    .padding(12.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("${comment.author} · 楼主", color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(comment.text, color = colors.textSecondary, fontSize = 12.5.sp, lineHeight = 19.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(colors.surface2)
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text("回复详情", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(WeilanRadius.PillShape)
+                        .background(colors.accentSoft)
+                        .clickable {
+                            replyTargetAuthor = comment.author
+                            runCatching { focusRequester.requestFocus() }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text("回复", color = colors.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            HorizontalDivider(thickness = 0.7.dp, color = colors.border)
+        }
+
+        // Scrollable Parent Comment + Replies List
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
+            // Parent OP Comment
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            GradientAvatar(
+                                char = comment.avatarChar,
+                                startColor = comment.avatarStart,
+                                endColor = comment.avatarEnd,
+                                size = 34.dp,
+                                avatarUrl = comment.avatarUrl
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(comment.author, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                    UserBadgesRow(comment.verifiedBadge, comment.vipLevel, comment.isSvip)
+                                    Spacer(Modifier.width(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(WeilanRadius.MicroShape)
+                                            .background(colors.accentSoft)
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    ) {
+                                        Text("楼主", color = colors.accentText, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                Text("${comment.time} · ${comment.ipLocation}", color = colors.textTertiary, fontSize = 10.5.sp)
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClick = onLikeParent)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (comment.liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "赞评论",
+                                tint = if (comment.liked) colors.accent else colors.textTertiary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("${comment.likes}", color = if (comment.liked) colors.accent else colors.textTertiary, fontSize = 12.sp)
+                        }
+                    }
+                    Text(
+                        text = comment.text,
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp
+                    )
+                }
+                HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
             }
 
-            comment.replies.forEach { reply ->
-                Surface(
-                    shape = WeilanRadius.InnerShape,
-                    color = colors.canvas,
-                    border = BorderStroke(1.dp, colors.border),
-                    modifier = Modifier.fillMaxWidth()
+            // Reply Count + Hot/Time Sort Header
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = reply.author + if (reply.isAuthor) " · 作者" else "",
-                                color = if (reply.isAuthor) colors.accentText else colors.textPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(reply.time, color = colors.textTertiary, fontSize = 10.5.sp)
+                    Text(
+                        text = "共 ${replyTotal} 条回复",
+                        color = colors.textPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surface2)
+                            .padding(2.dp)
+                    ) {
+                        CommentSort.entries.forEach { sort ->
+                            val selected = sortMode == sort
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (selected) colors.surface else colors.surface2)
+                                    .clickable { sortMode = sort }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = sort.label,
+                                    color = if (selected) colors.textPrimary else colors.textTertiary,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
                         }
-                        Text("@${reply.replyTo} ${reply.text}", color = colors.textSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
+                    }
+                }
+            }
+
+            if (isLoading && sortedReplies.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 36.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accent
+                        )
+                    }
+                }
+            } else if (sortedReplies.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 36.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("暂无回复，点击右上角来发第一条吧", color = colors.textTertiary, fontSize = 12.5.sp)
+                    }
+                }
+            } else {
+                items(sortedReplies, key = { it.id }) { reply ->
+                    Surface(
+                        shape = WeilanRadius.CardShape,
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp)
+                            .clickable { selectedReplyForMenu = reply }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(WeilanRadius.CardInnerPadding),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    GradientAvatar(
+                                        char = reply.author.firstOrNull()?.toString() ?: "微",
+                                        startColor = Color(0xFF0EA5E9),
+                                        endColor = Color(0xFF6366F1),
+                                        size = 28.dp,
+                                        avatarUrl = reply.avatarUrl
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Column {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = reply.author,
+                                                color = colors.textPrimary,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            if (reply.isAuthor) {
+                                                Spacer(Modifier.width(5.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(WeilanRadius.MicroShape)
+                                                        .background(colors.accentSoft)
+                                                        .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                                ) {
+                                                    Text("作者", color = colors.accentText, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                        }
+                                        val metaLine = if (reply.ipLocation.isNotBlank()) {
+                                            "${reply.time} · ${reply.ipLocation}"
+                                        } else {
+                                            reply.time
+                                        }
+                                        Text(metaLine, color = colors.textTertiary, fontSize = 10.sp)
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onLikeReply(reply.id) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (reply.liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = "赞回复",
+                                        tint = if (reply.liked) colors.accent else colors.textTertiary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "${reply.likes}",
+                                        color = if (reply.liked) colors.accent else colors.textTertiary,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            val bodyText = if (reply.replyTo.isNotBlank() && reply.replyTo != comment.author) {
+                                "回复 @${reply.replyTo}：${reply.text}"
+                            } else {
+                                reply.text
+                            }
+                            Text(
+                                text = bodyText,
+                                color = colors.textPrimary,
+                                fontSize = 13.5.sp,
+                                lineHeight = 20.sp
+                            )
+                        }
                     }
                 }
             }
         }
+
+        // Bottom Reply Input Bar
+        Surface(
+            color = colors.surface,
+            border = BorderStroke(0.7.dp, colors.border)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BasicTextField(
+                    value = replyText,
+                    onValueChange = { replyText = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.sp, lineHeight = 18.sp),
+                    cursorBrush = SolidColor(colors.accent),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .focusRequester(focusRequester)
+                        .clip(CircleShape)
+                        .background(colors.surface2)
+                        .padding(horizontal = 14.dp),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (replyText.isEmpty()) {
+                                Text(
+                                    text = "回复 @$replyTargetAuthor…",
+                                    color = colors.textTertiary,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.accent)
+                        .clickable {
+                            if (replyText.isNotBlank()) {
+                                onSendReply(replyText, replyTargetAuthor)
+                                replyText = ""
+                                replyTargetAuthor = comment.author
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                ) {
+                    Text("发送", color = colors.accentOn, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    // Single Reply Action Sheet: 回复 / 转发 / 复制 / 投诉
+    selectedReplyForMenu?.let { targetReply ->
+        ModalBottomSheet(
+            onDismissRequest = { selectedReplyForMenu = null },
+            containerColor = colors.surface,
+            shape = WeilanRadius.SheetTopShape
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "${targetReply.author}：${targetReply.text.take(36)}${if (targetReply.text.length > 36) "…" else ""}",
+                    color = colors.textTertiary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+                ReplyActionRow(
+                    icon = Icons.Outlined.ChatBubbleOutline,
+                    title = "回复 @${targetReply.author}"
+                ) {
+                    replyTargetAuthor = targetReply.author
+                    selectedReplyForMenu = null
+                    runCatching { focusRequester.requestFocus() }
+                }
+                ReplyActionRow(
+                    icon = Icons.Rounded.Repeat,
+                    title = "转发这条回复"
+                ) {
+                    selectedReplyForMenu = null
+                    onRepostReply(targetReply)
+                }
+                ReplyActionRow(
+                    icon = Icons.Rounded.ContentCopy,
+                    title = "复制回复内容"
+                ) {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("weibo_reply", targetReply.text))
+                    selectedReplyForMenu = null
+                    onShowToast("已复制回复内容")
+                }
+                ReplyActionRow(
+                    icon = Icons.Rounded.Flag,
+                    title = "投诉这条回复",
+                    tint = colors.accent
+                ) {
+                    selectedReplyForMenu = null
+                    onReportReply(targetReply.id)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplyActionRow(
+    icon: ImageVector,
+    title: String,
+    tint: Color? = null,
+    onClick: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    val resolvedTint = tint ?: colors.textPrimary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(WeilanRadius.InnerShape)
+            .background(colors.surface2)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = resolvedTint, modifier = Modifier.size(19.dp))
+        Text(title, color = resolvedTint, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
     }
 }
