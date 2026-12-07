@@ -78,7 +78,9 @@ import com.weilan.app.ui.components.RichWeiboText
 import com.weilan.app.ui.components.UserBadgesRow
 import com.weilan.app.ui.components.WeiboArticlePreviewCard
 import com.weilan.app.ui.components.WeiboVideoPreviewCard
+import com.weilan.app.ui.theme.FeedLayoutStyle
 import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.LocalWeilanPrefs
 import com.weilan.app.ui.theme.WeilanRadius
 
 @Composable
@@ -108,6 +110,7 @@ fun PostDetailScreen(
     onShareClick: () -> Unit
 ) {
     val colors = LocalWeilanColors.current
+    val isCard = LocalWeilanPrefs.current.layoutStyle == FeedLayoutStyle.CARD
     var replyText by remember { mutableStateOf("") }
     var replyTargetAuthor by remember { mutableStateOf<String?>(null) }
 
@@ -309,17 +312,12 @@ fun PostDetailScreen(
                         item { DetailEmptyHint("暂无转发记录") }
                     } else {
                         items(reposts, key = { it.id }) { rep ->
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp)
-                                    .clickable { if (rep.authorUid.isNotBlank()) onUserClick(rep.authorUid) },
-                                shape = WeilanRadius.CardShape,
-                                color = colors.surface,
-                                border = BorderStroke(1.dp, colors.border)
-                            ) {
+                            val rowBody: @Composable () -> Unit = {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { if (rep.authorUid.isNotBlank()) onUserClick(rep.authorUid) }
+                                        .padding(horizontal = if (isCard) 12.dp else 14.dp, vertical = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -340,6 +338,21 @@ fun PostDetailScreen(
                                         }
                                     }
                                     Text(rep.text, color = colors.textPrimary, fontSize = 13.5.sp, lineHeight = 20.sp)
+                                }
+                            }
+                            if (isCard) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp),
+                                    shape = WeilanRadius.CardShape,
+                                    color = colors.surface,
+                                    border = BorderStroke(1.dp, colors.border)
+                                ) { rowBody() }
+                            } else {
+                                Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
+                                    rowBody()
+                                    HorizontalDivider(modifier = Modifier.padding(start = 50.dp), thickness = 0.6.dp, color = colors.divider)
                                 }
                             }
                         }
@@ -369,17 +382,12 @@ fun PostDetailScreen(
                         item { DetailEmptyHint("暂无点赞记录") }
                     } else {
                         items(likes, key = { it.id }) { liker ->
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp)
-                                    .clickable { if (liker.authorUid.isNotBlank()) onUserClick(liker.authorUid) },
-                                shape = WeilanRadius.CardShape,
-                                color = colors.surface,
-                                border = BorderStroke(1.dp, colors.border)
-                            ) {
+                            val rowBody: @Composable () -> Unit = {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { if (liker.authorUid.isNotBlank()) onUserClick(liker.authorUid) }
+                                        .padding(horizontal = if (isCard) 12.dp else 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     GradientAvatar(
@@ -408,6 +416,21 @@ fun PostDetailScreen(
                                         tint = colors.accent.copy(alpha = 0.85f),
                                         modifier = Modifier.size(15.dp)
                                     )
+                                }
+                            }
+                            if (isCard) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp),
+                                    shape = WeilanRadius.CardShape,
+                                    color = colors.surface,
+                                    border = BorderStroke(1.dp, colors.border)
+                                ) { rowBody() }
+                            } else {
+                                Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
+                                    rowBody()
+                                    HorizontalDivider(modifier = Modifier.padding(start = 54.dp), thickness = 0.6.dp, color = colors.divider)
                                 }
                             }
                         }
@@ -550,17 +573,13 @@ private fun CommentItemCard(
     onExpandReplies: () -> Unit
 ) {
     val colors = LocalWeilanColors.current
+    val isCard = LocalWeilanPrefs.current.layoutStyle == FeedLayoutStyle.CARD
     val tightStyle = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp),
-        shape = WeilanRadius.CardShape,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.border)
-    ) {
+    val commentBody: @Composable () -> Unit = {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (isCard) 12.dp else 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -684,6 +703,28 @@ private fun CommentItemCard(
             }
         }
     }
+
+    if (isCard) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp),
+            shape = WeilanRadius.CardShape,
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.border)
+        ) {
+            commentBody()
+        }
+    } else {
+        Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
+            commentBody()
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 50.dp),
+                thickness = 0.6.dp,
+                color = colors.divider
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -700,6 +741,7 @@ fun SubCommentDetailScreen(
     onShowToast: (String) -> Unit
 ) {
     val colors = LocalWeilanColors.current
+    val isCard = LocalWeilanPrefs.current.layoutStyle == FeedLayoutStyle.CARD
     val context = LocalContext.current
     var sortMode by remember { mutableStateOf(CommentSort.HOT) }
     var replyText by remember { mutableStateOf("") }
@@ -922,17 +964,12 @@ fun SubCommentDetailScreen(
                 }
             } else {
                 items(sortedReplies, key = { it.id }) { reply ->
-                    Surface(
-                        shape = WeilanRadius.CardShape,
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.border),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp)
-                            .clickable { selectedReplyForMenu = reply }
-                    ) {
+                    val replyBody: @Composable () -> Unit = {
                         Column(
-                            modifier = Modifier.padding(WeilanRadius.CardInnerPadding),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedReplyForMenu = reply }
+                                .padding(horizontal = if (isCard) WeilanRadius.CardInnerPadding else 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
@@ -1014,6 +1051,25 @@ fun SubCommentDetailScreen(
                                 color = colors.textPrimary,
                                 fontSize = 13.5.sp,
                                 lineHeight = 20.sp
+                            )
+                        }
+                    }
+                    if (isCard) {
+                        Surface(
+                            shape = WeilanRadius.CardShape,
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp)
+                        ) { replyBody() }
+                    } else {
+                        Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
+                            replyBody()
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 50.dp),
+                                thickness = 0.6.dp,
+                                color = colors.divider
                             )
                         }
                     }
