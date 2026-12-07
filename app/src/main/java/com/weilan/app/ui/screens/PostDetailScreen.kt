@@ -56,8 +56,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.weilan.app.data.PostComment
@@ -292,6 +296,7 @@ fun PostDetailScreen(
                         }
                     }
                 }
+                HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
             }
 
             when (detailTab) {
@@ -541,6 +546,7 @@ private fun CommentItemCard(
     onExpandReplies: () -> Unit
 ) {
     val colors = LocalWeilanColors.current
+    val tightStyle = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -556,9 +562,12 @@ private fun CommentItemCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     GradientAvatar(
                         char = comment.avatarChar,
                         startColor = comment.avatarStart,
@@ -567,14 +576,15 @@ private fun CommentItemCard(
                         avatarUrl = comment.avatarUrl
                     )
                     Spacer(Modifier.width(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = comment.author,
                                 color = colors.textPrimary,
                                 fontSize = 12.sp,
-                                lineHeight = 15.sp,
-                                fontWeight = FontWeight.SemiBold
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = tightStyle
                             )
                             UserBadgesRow(comment.verifiedBadge, comment.vipLevel, comment.isSvip)
                         }
@@ -582,7 +592,8 @@ private fun CommentItemCard(
                             text = "${comment.time} · IP属地 ${comment.ipLocation}",
                             color = colors.textTertiary,
                             fontSize = 10.sp,
-                            lineHeight = 13.sp
+                            lineHeight = 12.sp,
+                            style = tightStyle
                         )
                     }
                 }
@@ -591,28 +602,33 @@ private fun CommentItemCard(
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable(onClick = onLike)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Icon(
                         imageVector = if (comment.liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = "赞评论",
                         tint = if (comment.liked) colors.accent else colors.textTertiary,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("${comment.likes}", color = if (comment.liked) colors.accent else colors.textTertiary, fontSize = 11.5.sp)
+                    Text(
+                        text = "${comment.likes}",
+                        color = if (comment.liked) colors.accent else colors.textTertiary,
+                        fontSize = 11.sp,
+                        style = tightStyle
+                    )
                 }
             }
 
             Text(
                 text = comment.text,
                 color = colors.textPrimary,
-                fontSize = 13.5.sp,
-                lineHeight = 20.sp,
+                fontSize = 13.sp,
+                lineHeight = 19.5.sp,
                 modifier = Modifier.clickable(onClick = onReplyClick)
             )
 
-            // Nested Sub-Comments (楼中楼：只展示前 2 条 + 末尾共 N 条回复)
+            // Nested Sub-Comments (按 HTML 富文本样式：加粗作者 + 主题色 @被回复人 + 次级正文，展示前 2 条 + 末尾共 N 条回复)
             val replyTotal = maxOf(comment.totalReplyCount, comment.replies.size)
             if (replyTotal > 0) {
                 Column(
@@ -625,20 +641,37 @@ private fun CommentItemCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     comment.replies.take(2).forEach { reply ->
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "${reply.author}${if (reply.isAuthor) " [作者]" else ""} 回复 @${reply.replyTo}：${reply.text}",
-                                color = colors.textSecondary,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp
-                            )
+                        val formattedReply = buildAnnotatedString {
+                            withStyle(SpanStyle(color = colors.textPrimary, fontWeight = FontWeight.SemiBold)) {
+                                append(reply.author)
+                            }
+                            if (reply.isAuthor) {
+                                withStyle(SpanStyle(color = colors.accentText, fontWeight = FontWeight.SemiBold)) {
+                                    append(" [作者]")
+                                }
+                            }
+                            withStyle(SpanStyle(color = colors.textTertiary)) {
+                                append(" 回复 ")
+                            }
+                            withStyle(SpanStyle(color = colors.accentText, fontWeight = FontWeight.Medium)) {
+                                append("@${reply.replyTo}")
+                            }
+                            withStyle(SpanStyle(color = colors.textSecondary)) {
+                                append("：${reply.text}")
+                            }
                         }
+                        Text(
+                            text = formattedReply,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
                     }
                     Text(
                         text = "共 ${replyTotal} 条回复 ›",
                         color = colors.accentText,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
+                        style = tightStyle,
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
