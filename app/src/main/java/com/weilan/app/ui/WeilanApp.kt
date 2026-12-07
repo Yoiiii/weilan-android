@@ -61,6 +61,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,11 +80,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.weilan.app.ui.components.LocalOpenInAppUrl
 import com.weilan.app.ui.screens.ChatDetailScreen
 import com.weilan.app.ui.screens.ComposeScreen
 import com.weilan.app.ui.screens.DiscoverScreen
 import com.weilan.app.ui.screens.GalleryLightboxOverlay
 import com.weilan.app.ui.screens.HomeScreen
+import com.weilan.app.ui.screens.InAppWebViewScreen
 import com.weilan.app.ui.screens.InboxScreen
 import com.weilan.app.ui.screens.LiveRoomScreen
 import com.weilan.app.ui.screens.PostDetailScreen
@@ -116,6 +119,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
 
     BackHandler(
         enabled = state.loginScreenOpen ||
+            state.activeWebPage != null ||
             state.composeOpen ||
             state.activeLiveRoom != null ||
             state.standaloneImage != null ||
@@ -132,6 +136,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
     ) {
         when {
             state.loginScreenOpen -> viewModel.closeLoginScreen()
+            state.activeWebPage != null -> viewModel.closeInAppWeb()
             state.composeOpen -> viewModel.setComposeOpen(false)
             state.activeLiveRoom != null -> viewModel.closeLiveRoom()
             state.standaloneImage != null -> viewModel.closeStandaloneImage()
@@ -161,6 +166,9 @@ fun WeilanApp(viewModel: WeilanViewModel) {
         animationSpec = tween(170)
     ) + fadeOut(tween(170))
 
+    CompositionLocalProvider(
+        LocalOpenInAppUrl provides { url, title -> viewModel.openInAppWeb(url, title) }
+    ) {
     Box(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
         // 1. Primary 4-Tab Content with Directional Fluid Transition
         AnimatedContent(
@@ -349,6 +357,22 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             }
         }
 
+        // 7.4 In-App WebView Overlay
+        AnimatedVisibility(
+            visible = state.activeWebPage != null,
+            enter = pushEnter,
+            exit = pushExit
+        ) {
+            state.activeWebPage?.let { page ->
+                InAppWebViewScreen(
+                    url = page.url,
+                    initialTitle = page.title,
+                    cookie = state.session.cookie,
+                    onClose = { viewModel.closeInAppWeb() }
+                )
+            }
+        }
+
         // 7.5 Embedded Weibo WebView Login Screen
         AnimatedVisibility(
             visible = state.loginScreenOpen,
@@ -434,6 +458,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                 }
             }
         }
+    }
     }
 }
 

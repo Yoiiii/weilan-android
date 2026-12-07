@@ -53,6 +53,7 @@ val DEFAULT_WEIBO_HOT_TABS = listOf(
 data class LightboxState(val postId: Long, val index: Int, val isQuoteMedia: Boolean = false)
 data class StandaloneImageState(val url: String, val title: String, val subtitle: String)
 data class LiveRoomState(val title: String, val url: String)
+data class InAppWebState(val url: String, val title: String)
 
 data class WeilanUiState(
     val prefs: WeilanPrefs = WeilanPrefs(),
@@ -93,6 +94,7 @@ data class WeilanUiState(
     val lightbox: LightboxState? = null,
     val standaloneImage: StandaloneImageState? = null,
     val activeLiveRoom: LiveRoomState? = null,
+    val activeWebPage: InAppWebState? = null,
     val activeVideoPostId: Long? = null,
     val activeChatId: String? = null,
     val activeMenuPostId: Long? = null,
@@ -737,6 +739,14 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
+
+    // --- In-App WebView ---
+    fun openInAppWeb(url: String, title: String = "网页") {
+        if (url.isBlank()) return
+        _uiState.update { it.copy(activeWebPage = InAppWebState(url, title)) }
+    }
+
+    fun closeInAppWeb() = _uiState.update { it.copy(activeWebPage = null) }
 
     // --- Live Room ---
     fun openLiveRoom(title: String, url: String?) {

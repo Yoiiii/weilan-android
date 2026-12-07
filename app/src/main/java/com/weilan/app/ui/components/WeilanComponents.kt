@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +83,9 @@ import com.weilan.app.ui.theme.LocalWeilanColors
 import com.weilan.app.ui.theme.LocalWeilanPrefs
 
 private val TOPIC_OR_MENTION_REGEX = Regex("(#[^#]+#|@[^\\s]+)")
+private val RAW_URL_REGEX = Regex("https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+")
+
+val LocalOpenInAppUrl = staticCompositionLocalOf<(String, String) -> Unit> { { _, _ -> } }
 
 @Composable
 fun WeiboNetworkImage(
@@ -224,8 +228,6 @@ fun UserBadgesRow(
     }
 }
 
-private val RAW_URL_REGEX = Regex("https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+")
-
 @Composable
 fun RichWeiboText(
     text: String,
@@ -234,7 +236,7 @@ fun RichWeiboText(
 ) {
     val colors = LocalWeilanColors.current
     val prefs = LocalWeilanPrefs.current
-    val context = LocalContext.current
+    val openInAppUrl = LocalOpenInAppUrl.current
 
     // Collect non-overlapping token spans (inlineLinks, raw URLs, #topic#, @mention)
     data class SpanToken(val start: Int, val end: Int, val url: String?)
@@ -290,9 +292,7 @@ fun RichWeiboText(
                         tag = "URL",
                         styles = linkStyle,
                         linkInteractionListener = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                            }
+                            openInAppUrl(targetUrl, slice)
                         }
                     )
                 ) {
@@ -832,6 +832,7 @@ fun WeiboPostCard(
 
             // Deep Article Preview Card
             post.articleCard?.let { article ->
+                val openInAppUrl = LocalOpenInAppUrl.current
                 Spacer(Modifier.height(10.dp))
                 Column(
                     modifier = Modifier
@@ -839,6 +840,11 @@ fun WeiboPostCard(
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.surface2)
                         .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+                        .let { mod ->
+                            if (!article.url.isNullOrBlank()) {
+                                mod.clickable { openInAppUrl(article.url, article.title) }
+                            } else mod
+                        }
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
