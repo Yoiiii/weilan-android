@@ -22,6 +22,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -681,7 +682,9 @@ class WeiboApiClient {
         val verifiedBadge = parseVerifiedBadge(user)
         val vipLevel = user?.int("mbrank") ?: 0
         val isSvip = (user?.int("mbtype") ?: 0) >= 12
-        val rawCleanText = cleanHtml(mblog.str("raw_text") ?: mblog.str("text").orEmpty())
+        val rawHtml = mblog.str("text") ?: mblog.str("raw_text").orEmpty()
+        val inlineLinks = extractInlineLinks(rawHtml)
+        val rawCleanText = cleanHtml(rawHtml)
         val isLongText = (mblog.bool("isLongText") == true) || rawCleanText.endsWith("全文")
         val text = if (isLongText) stripTrailingFullTextTag(rawCleanText) else rawCleanText
         val source = cleanHtml(mblog.str("source").orEmpty()).ifBlank { "微博客户端" }
@@ -702,7 +705,9 @@ class WeiboApiClient {
             val rtAuthor = rtUser?.str("screen_name") ?: "原博主"
             val rtUid = rtUser?.str("id") ?: rtUser?.long("id")?.toString().orEmpty()
             val rtMid = rt.str("id") ?: rt.str("mid").orEmpty()
-            val rtRawText = cleanHtml(rt.str("raw_text") ?: rt.str("text").orEmpty())
+            val rtRawHtml = rt.str("text") ?: rt.str("raw_text").orEmpty()
+            val rtLinks = extractInlineLinks(rtRawHtml)
+            val rtRawText = cleanHtml(rtRawHtml)
             val rtIsLong = (rt.bool("isLongText") == true) || rtRawText.endsWith("全文")
             QuotePost(
                 rawMid = rtMid,
@@ -710,6 +715,7 @@ class WeiboApiClient {
                 author = "@$rtAuthor",
                 time = formatCreatedAt(rt.str("created_at").orEmpty()),
                 text = if (rtIsLong) stripTrailingFullTextTag(rtRawText) else rtRawText,
+                inlineLinks = rtLinks,
                 isLongText = rtIsLong,
                 mediaArts = parseMediaArts(rt),
                 videoMeta = parseVideoMeta(rt.obj("page_info"))
@@ -736,6 +742,7 @@ class WeiboApiClient {
             time = created,
             source = source,
             text = text,
+            inlineLinks = inlineLinks,
             isLongText = isLongText,
             mediaArts = pics,
             videoMeta = videoMeta,
@@ -844,10 +851,97 @@ class WeiboApiClient {
             .trimEnd()
     }
 
+    private fun extractInlineLinks(html: String): List<InlineLink> {
+        if (html.isBlank()) return emptyList()
+        val anchorRegex = Regex("<a[^>]*href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val results = mutableListOf<InlineLink>()
+        for (match in anchorRegex.findAll(html)) {
+            val rawHref = match.groupValues[1].trim()
+            val innerHtml = match.groupValues[2]
+            val label = stripImagesAndTags(innerHtml).trim()
+            if (label.isBlank() || label == "全文" || label.startsWith("#") || label.startsWith("@")) continue
+            val resolvedUrl = resolveWeiboRedirectUrl(rawHref)
+            if (resolvedUrl.startsWith("http://") || resolvedUrl.startsWith("https://")) {
+                results += InlineLink(label = label, url = resolvedUrl)
+            }
+        }
+        return results.distinctBy { it.label + "|" + it.url }
+    }
+
+    private fun resolveWeiboRedirectUrl(rawHref: String): String {
+        val unescaped = rawHref.replace("&amp;", "&")
+        val fixed = fixUrl(unescaped)
+        if (fixed.contains("sinaurl?") && fixed.contains("u=")) {
+            val encoded = fixed.substringAfter("u=").substringBefore("&")
+            val decoded = runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrNull()
+            if (!decoded.isNullOrBlank() && (decoded.startsWith("http://") || decoded.startsWith("https://"))) {
+                return decoded
+            }
+        }
+        return fixed
+    }
+
+    private fun stripImagesAndTags(raw: String): String {
+        val noImg = raw.replace(Regex("<img[^>]*>", RegexOption.IGNORE_CASE), "")
+        return Html.fromHtml(noImg, Html.FROM_HTML_MODE_LEGACY).toString().replace("\uFFFC", "")
+    }
+
     private fun cleanHtml(raw: String): String {
         if (raw.isBlank()) return ""
-        val spaced = raw.replace("<br />", "\n").replace("<br/>", "\n").replace("<br>", "\n")
-        return Html.fromHtml(spaced, Html.FROM_HTML_MODE_LEGACY).toString().trim()
+        // 1. Preserve emoji alt text from <img alt="[微笑]" ...> before stripping all other <img> icons
+        val withEmojiAlt = raw.replace(
+            Regex("<img[^>]*alt=[\"'](\\[[^\\]]+\\])[\"'][^>]*>", RegexOption.IGNORE_CASE)
+        ) { it.groupValues[1] }
+        // 2. Remove remaining <img> tags (such as url-icon) so Html.fromHtml never emits U+FFFC [OBJ]
+        val noImgs = withEmojiAlt
+            .replace(Regex("<img[^>]*>", RegexOption.IGNORE_CASE), "")
+            .replace("<br />", "\n")
+            .replace("<br/>", "\n")
+            .replace("<br>", "\n")
+        val plain = Html.fromHtml(noImgs, Html.FROM_HTML_MODE_LEGACY)
+            .toString()
+            .replace("\uFFFC", "")
+            .trim()
+        return replaceWeiboEmojis(plain)
+    }
+
+    private fun replaceWeiboEmojis(text: String): String {
+        if (!text.contains("[")) return text
+        return Regex("\\[[^\\]\\s]{1,12}\\]").replace(text) { match ->
+            WEIBO_EMOJI_MAP[match.value] ?: match.value
+        }
+    }
+
+    companion object {
+        private val WEIBO_EMOJI_MAP = mapOf(
+            "[微笑]" to "🙂", "[嘻嘻]" to "😁", "[哈哈]" to "😄", "[可爱]" to "😊",
+            "[可怜]" to "🥺", "[挖鼻]" to "😏", "[吃惊]" to "😲", "[害羞]" to "😳",
+            "[挤眼]" to "😉", "[闭嘴]" to "🤐", "[鄙视]" to "😒", "[爱你]" to "🥰",
+            "[泪]" to "😭", "[偷笑]" to "🤭", "[亲亲]" to "😘", "[生病]" to "🤒",
+            "[太开心]" to "😆", "[白眼]" to "🙄", "[右哼哼]" to "😤", "[左哼哼]" to "😤",
+            "[嘘]" to "🤫", "[衰]" to "😣", "[委屈]" to "😢", "[吐]" to "🤮",
+            "[哈欠]" to "🥱", "[抱抱]" to "🤗", "[怒]" to "😠", "[疑问]" to "❓",
+            "[馋嘴]" to "😋", "[拜拜]" to "👋", "[思考]" to "🤔", "[汗]" to "😅",
+            "[困]" to "😪", "[睡]" to "😴", "[钱]" to "💰", "[失望]" to "😞",
+            "[酷]" to "😎", "[色]" to "😍", "[哼]" to "😠", "[鼓掌]" to "👏",
+            "[晕]" to "😵", "[悲伤]" to "😔", "[抓狂]" to "😫", "[黑线]" to "😑",
+            "[阴险]" to "😈", "[怒骂]" to "🤬", "[互粉]" to "🤝", "[心]" to "❤️",
+            "[伤心]" to "💔", "[猪头]" to "🐷", "[熊猫]" to "🐼", "[兔子]" to "🐰",
+            "[ok]" to "👌", "[OK]" to "👌", "[耶]" to "✌️", "[good]" to "👍",
+            "[赞]" to "👍", "[来]" to "🤙", "[弱]" to "👎", "[NO]" to "🙅",
+            "[草泥马]" to "🦙", "[神马]" to "🐴", "[囧]" to "😖", "[浮云]" to "☁️",
+            "[给力]" to "🔥", "[围观]" to "👀", "[威武]" to "💪", "[话筒]" to "🎤",
+            "[蜡烛]" to "🕯️", "[蛋糕]" to "🎂", "[doge]" to "🐶", "[喵喵]" to "🐱",
+            "[二哈]" to "🐺", "[笑cry]" to "😂", "[允悲]" to "🥹", "[摊手]" to "🤷",
+            "[跪了]" to "🙇", "[吃瓜]" to "🍉", "[并不简单]" to "😏", "[费解]" to "😕",
+            "[憧憬]" to "🤩", "[舔屏]" to "🤤", "[坏笑]" to "😏", "[打call]" to "📣",
+            "[裂开]" to "💔", "[苦涩]" to "🥲", "[破涕为笑]" to "🥲", "[哇]" to "🤩",
+            "[送花花]" to "💐", "[鲜花]" to "🌹", "[玫瑰]" to "🌹", "[加油]" to "💪",
+            "[握手]" to "🤝", "[作揖]" to "🙏", "[拳头]" to "✊", "[比耶]" to "✌️",
+            "[太阳]" to "☀️", "[月亮]" to "🌙", "[星星]" to "⭐", "[闪电]" to "⚡",
+            "[礼物]" to "🎁", "[红包]" to "🧧", "[烟花]" to "🎆", "[庆祝]" to "🎉",
+            "[干杯]" to "🍻", "[咖啡]" to "☕", "[音乐]" to "🎵", "[单身狗]" to "🐕"
+        )
     }
 
     private fun fixUrl(raw: String): String {

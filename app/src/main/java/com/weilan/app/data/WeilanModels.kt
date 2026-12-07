@@ -38,12 +38,18 @@ data class ArticleCard(
     val url: String? = null
 )
 
+data class InlineLink(
+    val label: String,
+    val url: String
+)
+
 data class QuotePost(
     val rawMid: String = "",
     val authorUid: String = "",
     val author: String,
     val time: String,
     val text: String,
+    val inlineLinks: List<InlineLink> = emptyList(),
     val isLongText: Boolean = false,
     val isExpanded: Boolean = false,
     val mediaArts: List<MediaArt> = emptyList(),
@@ -97,6 +103,7 @@ data class WeiboPost(
     val time: String,
     val source: String,
     val text: String,
+    val inlineLinks: List<InlineLink> = emptyList(),
     val isLongText: Boolean = false,
     val isExpanded: Boolean = false,
     val mediaArts: List<MediaArt> = emptyList(),

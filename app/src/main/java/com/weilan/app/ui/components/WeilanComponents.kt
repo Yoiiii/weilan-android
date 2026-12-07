@@ -1,5 +1,7 @@
 package com.weilan.app.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -55,10 +57,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.weilan.app.data.ArtScene
+import com.weilan.app.data.InlineLink
 import com.weilan.app.data.MediaArt
 import com.weilan.app.data.QuotePost
 import com.weilan.app.data.VerifiedBadgeType
@@ -217,23 +224,86 @@ fun UserBadgesRow(
     }
 }
 
+private val RAW_URL_REGEX = Regex("https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+")
+
 @Composable
 fun RichWeiboText(
     text: String,
+    inlineLinks: List<InlineLink> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val colors = LocalWeilanColors.current
     val prefs = LocalWeilanPrefs.current
+    val context = LocalContext.current
+
+    // Collect non-overlapping token spans (inlineLinks, raw URLs, #topic#, @mention)
+    data class SpanToken(val start: Int, val end: Int, val url: String?)
+
+    val tokens = mutableListOf<SpanToken>()
+    fun tryAdd(start: Int, end: Int, url: String?) {
+        if (start >= end) return
+        if (tokens.none { start < it.end && end > it.start }) {
+            tokens += SpanToken(start, end, url)
+        }
+    }
+
+    // 1. Extracted HTML links (e.g. "网页链接", "xxx的微博视频", "查看图片")
+    for (link in inlineLinks) {
+        if (link.label.isBlank()) continue
+        var searchFrom = 0
+        while (searchFrom < text.length) {
+            val idx = text.indexOf(link.label, searchFrom)
+            if (idx < 0) break
+            tryAdd(idx, idx + link.label.length, link.url)
+            searchFrom = idx + link.label.length
+        }
+    }
+    // 2. Raw https:// URLs in text
+    for (m in RAW_URL_REGEX.findAll(text)) {
+        tryAdd(m.range.first, m.range.last + 1, m.value)
+    }
+    // 3. #Topic# & @Mention
+    for (m in TOPIC_OR_MENTION_REGEX.findAll(text)) {
+        tryAdd(m.range.first, m.range.last + 1, null)
+    }
+    tokens.sortBy { it.start }
+
+    val linkStyle = TextLinkStyles(
+        style = SpanStyle(
+            color = colors.accentText,
+            fontWeight = FontWeight.Medium,
+            textDecoration = TextDecoration.Underline
+        )
+    )
+
     val annotated = buildAnnotatedString {
         var lastIndex = 0
-        for (match in TOPIC_OR_MENTION_REGEX.findAll(text)) {
-            if (match.range.first > lastIndex) {
-                append(text.substring(lastIndex, match.range.first))
+        for (tok in tokens) {
+            if (tok.start > lastIndex) {
+                append(text.substring(lastIndex, tok.start))
             }
-            withStyle(SpanStyle(color = colors.accentText, fontWeight = FontWeight.Medium)) {
-                append(match.value)
+            val slice = text.substring(tok.start, tok.end)
+            if (tok.url != null) {
+                val targetUrl = tok.url
+                withLink(
+                    LinkAnnotation.Clickable(
+                        tag = "URL",
+                        styles = linkStyle,
+                        linkInteractionListener = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                            }
+                        }
+                    )
+                ) {
+                    append(slice)
+                }
+            } else {
+                withStyle(SpanStyle(color = colors.accentText, fontWeight = FontWeight.Medium)) {
+                    append(slice)
+                }
             }
-            lastIndex = match.range.last + 1
+            lastIndex = tok.end
         }
         if (lastIndex < text.length) {
             append(text.substring(lastIndex))
@@ -515,7 +585,7 @@ fun QuotePostBlock(
 
         if (quote.text.isNotBlank()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                RichWeiboText(text = quote.text)
+                RichWeiboText(text = quote.text, inlineLinks = quote.inlineLinks)
                 if (quote.isLongText && !quote.isExpanded) {
                     Text(
                         text = "查看全文",
@@ -674,7 +744,7 @@ fun WeiboPostCard(
             }
 
             Spacer(Modifier.height(10.dp))
-            RichWeiboText(text = post.text)
+            RichWeiboText(text = post.text, inlineLinks = post.inlineLinks)
             if (post.isLongText && !post.isExpanded) {
                 Spacer(Modifier.height(4.dp))
                 Text(

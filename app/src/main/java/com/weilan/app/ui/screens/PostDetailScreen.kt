@@ -166,7 +166,7 @@ fun PostDetailScreen(
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    RichWeiboText(text = post.text)
+                    RichWeiboText(text = post.text, inlineLinks = post.inlineLinks)
                     if (post.isLongText && !post.isExpanded) {
                         Spacer(Modifier.height(4.dp))
                         Text(
