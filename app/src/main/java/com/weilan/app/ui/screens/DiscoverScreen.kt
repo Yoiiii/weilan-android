@@ -1,5 +1,12 @@
 package com.weilan.app.ui.screens
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +57,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -448,75 +457,182 @@ fun DiscoverScreen(
 
                                 Spacer(Modifier.height(8.dp))
 
-                                state.hotList.forEachIndexed { idx, item ->
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { submitSearch(item.title) }
-                                            .padding(vertical = 6.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = "${item.rank}",
-                                                color = if (item.rank <= 3) colors.accent else colors.textTertiary,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.width(24.dp)
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(
-                                                        text = item.title,
-                                                        color = colors.textPrimary,
-                                                        fontSize = 13.5.sp,
-                                                        lineHeight = 16.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f, fill = false)
-                                                    )
-                                                    if (item.tag.isNotEmpty()) {
-                                                        Spacer(Modifier.width(6.dp))
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .clip(WeilanRadius.MicroShape)
-                                                                .background(colors.accentSoft)
-                                                                .padding(horizontal = 5.dp, vertical = 0.5.dp)
-                                                        ) {
-                                                            Text(item.tag, color = colors.accentText, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                                val hotDisplayMode = when {
+                                    state.isRefreshingHot -> 0 // skeleton
+                                    state.hotList.isNotEmpty() -> 1 // content
+                                    else -> 2 // empty / retry
+                                }
+
+                                Crossfade(
+                                    targetState = hotDisplayMode,
+                                    animationSpec = tween(220),
+                                    label = "hotSearchCrossfade"
+                                ) { mode ->
+                                    when (mode) {
+                                        0 -> HotSearchSkeletonList()
+                                        1 -> Column {
+                                            state.hotList.forEachIndexed { idx, item ->
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { submitSearch(item.title) }
+                                                        .padding(vertical = 6.dp)
+                                                ) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            text = "${item.rank}",
+                                                            color = if (item.rank <= 3) colors.accent else colors.textTertiary,
+                                                            fontSize = 14.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.width(24.dp)
+                                                        )
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                Text(
+                                                                    text = item.title,
+                                                                    color = colors.textPrimary,
+                                                                    fontSize = 13.5.sp,
+                                                                    lineHeight = 16.sp,
+                                                                    fontWeight = FontWeight.Medium,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.weight(1f, fill = false)
+                                                                )
+                                                                if (item.tag.isNotEmpty()) {
+                                                                    Spacer(Modifier.width(6.dp))
+                                                                    Box(
+                                                                        modifier = Modifier
+                                                                            .clip(WeilanRadius.MicroShape)
+                                                                            .background(colors.accentSoft)
+                                                                            .padding(horizontal = 5.dp, vertical = 0.5.dp)
+                                                                    ) {
+                                                                        Text(item.tag, color = colors.accentText, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                                                                    }
+                                                                }
+                                                            }
+                                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .weight(1f)
+                                                                        .height(3.5.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(colors.surface2)
+                                                                ) {
+                                                                    Box(
+                                                                        modifier = Modifier
+                                                                            .fillMaxWidth(item.percent)
+                                                                            .height(3.5.dp)
+                                                                            .clip(CircleShape)
+                                                                            .background(if (item.rank <= 3) colors.accent else colors.textTertiary.copy(alpha = 0.4f))
+                                                                    )
+                                                                }
+                                                                Spacer(Modifier.width(8.dp))
+                                                                Text(item.heat, color = colors.textTertiary, fontSize = 10.sp, lineHeight = 12.sp)
+                                                            }
                                                         }
                                                     }
                                                 }
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .height(3.5.dp)
-                                                            .clip(CircleShape)
-                                                            .background(colors.surface2)
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth(item.percent)
-                                                                .height(3.5.dp)
-                                                                .clip(CircleShape)
-                                                                .background(if (item.rank <= 3) colors.accent else colors.textTertiary.copy(alpha = 0.4f))
-                                                        )
-                                                    }
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(item.heat, color = colors.textTertiary, fontSize = 10.sp, lineHeight = 12.sp)
+                                                if (idx < state.hotList.lastIndex) {
+                                                    HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
                                                 }
                                             }
                                         }
-                                    }
-                                    if (idx < state.hotList.lastIndex) {
-                                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+                                        else -> Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { viewModel.refreshHotSearch() }
+                                                .padding(vertical = 32.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "暂未获取到榜单数据，点击重试",
+                                                color = colors.textTertiary,
+                                                fontSize = 12.5.sp
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HotSearchSkeletonList() {
+    val colors = LocalWeilanColors.current
+    val transition = rememberInfiniteTransition(label = "hotSkeletonShimmer")
+    val shift by transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1150, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmerShift"
+    )
+    val shimmerBrush = Brush.linearGradient(
+        colors = listOf(
+            colors.surface2,
+            colors.surface2.copy(alpha = 0.42f),
+            colors.surface2
+        ),
+        start = Offset(shift, 0f),
+        end = Offset(shift + 320f, 80f)
+    )
+    val titleFractions = listOf(0.76f, 0.62f, 0.84f, 0.56f, 0.72f, 0.66f, 0.80f, 0.58f, 0.74f, 0.64f)
+
+    Column {
+        titleFractions.forEachIndexed { idx, frac ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(16.dp)
+                        .height(14.dp)
+                        .clip(WeilanRadius.MicroShape)
+                        .background(shimmerBrush)
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(frac)
+                            .height(14.dp)
+                            .clip(WeilanRadius.MicroShape)
+                            .background(shimmerBrush)
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(3.5.dp)
+                                .clip(CircleShape)
+                                .background(shimmerBrush)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(10.dp)
+                                .clip(WeilanRadius.MicroShape)
+                                .background(shimmerBrush)
+                        )
+                    }
+                }
+            }
+            if (idx < titleFractions.lastIndex) {
+                HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
             }
         }
     }
