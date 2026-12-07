@@ -569,6 +569,7 @@ fun BentoMediaGrid(
 @Composable
 fun QuotePostBlock(
     quote: QuotePost,
+    onQuoteClick: () -> Unit = {},
     onImageClick: (Int) -> Unit,
     onExpandClick: () -> Unit = {},
     onVideoClick: () -> Unit = {}
@@ -584,6 +585,7 @@ fun QuotePostBlock(
             .clip(WeilanRadius.InnerShape)
             .background(quoteBg)
             .border(0.8.dp, colors.border, WeilanRadius.InnerShape)
+            .clickable(onClick = onQuoteClick)
             .animateContentSize()
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -772,6 +774,7 @@ fun WeiboArticlePreviewCard(
 fun WeiboPostCard(
     post: WeiboPost,
     onPostClick: () -> Unit,
+    onQuoteClick: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
     onExpandText: () -> Unit = {},
     onExpandQuoteText: () -> Unit = {},
@@ -901,6 +904,7 @@ fun WeiboPostCard(
                 Spacer(Modifier.height(10.dp))
                 QuotePostBlock(
                     quote = quote,
+                    onQuoteClick = onQuoteClick,
                     onImageClick = onQuoteImageClick,
                     onExpandClick = onExpandQuoteText,
                     onVideoClick = onVideoClick

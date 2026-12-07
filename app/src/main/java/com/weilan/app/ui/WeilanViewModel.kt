@@ -17,6 +17,7 @@ import com.weilan.app.data.PostComment
 import com.weilan.app.data.PostLikeItem
 import com.weilan.app.data.PostRepostItem
 import com.weilan.app.data.PreferencesRepository
+import com.weilan.app.data.QuotePost
 import com.weilan.app.data.StoredSession
 import com.weilan.app.data.SubComment
 import com.weilan.app.data.WeiboApiClient
@@ -64,6 +65,7 @@ data class WeilanUiState(
     val wifiOriginalImage: Boolean = true,
     val blockedKeywords: Set<String> = setOf("广告", "推广", "抽奖"),
     val session: StoredSession = StoredSession(),
+    val savedAccounts: List<StoredSession> = emptyList(),
     val currentTab: MainTab = MainTab.HOME,
     val homeScrollToTopSignal: Int = 0,
     val feedSegment: FeedSegment = FeedSegment.FOLLOWING,
@@ -93,6 +95,7 @@ data class WeilanUiState(
     val activeUserPosts: List<WeiboPost> = emptyList(),
     val isLoadingUserProfile: Boolean = false,
     val activeDetailPostId: Long? = null,
+    val transientDetailPost: WeiboPost? = null,
     val detailTab: PostDetailTab = PostDetailTab.COMMENTS,
     val isLoadingComments: Boolean = false,
     val isLoadingSubComments: Boolean = false,
@@ -122,6 +125,7 @@ data class WeilanUiState(
 
     fun findPostById(id: Long): WeiboPost? {
         return posts.find { it.id == id }
+            ?: transientDetailPost?.takeIf { it.id == id }
             ?: searchResults?.find { it.id == id }
             ?: myPosts.find { it.id == id }
             ?: activeUserPosts.find { it.id == id }
@@ -171,7 +175,8 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     wifiOriginalImage = stored.wifiOriginalImage,
                     blockedKeywords = stored.blockedKeywords,
                     searchHistory = stored.searchHistory,
-                    session = stored.session
+                    session = stored.session,
+                    savedAccounts = stored.savedAccounts
                 )
             }
             refreshHotSearch(silent = true)
@@ -275,6 +280,15 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Weibo Account Login & Logout ---
     fun openLoginScreen() = _uiState.update { it.copy(loginScreenOpen = true) }
+
+    fun openAddAccountLogin() {
+        runCatching {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        }
+        _uiState.update { it.copy(loginScreenOpen = true) }
+    }
+
     fun closeLoginScreen() = _uiState.update { it.copy(loginScreenOpen = false) }
 
     fun onLoginCookieCaptured(cookie: String) {
@@ -283,9 +297,16 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             val result = api.fetchSessionProfile(cookie)
             result.onSuccess { session ->
                 prefsRepo.saveSession(session)
-                _uiState.update {
-                    it.copy(
+                feedCacheRepo.clear()
+                _uiState.update { s ->
+                    val updatedAccounts = listOf(session) + s.savedAccounts.filterNot {
+                        (session.uid.isNotBlank() && it.uid == session.uid) || it.cookie == session.cookie
+                    }
+                    s.copy(
                         session = session,
+                        savedAccounts = updatedAccounts.take(10),
+                        posts = emptyList(),
+                        nextMaxId = null,
                         toastMessage = "欢迎回来，${session.screenName}"
                     )
                 }
@@ -298,18 +319,61 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun switchAccount(target: StoredSession) {
+        if (target.uid == _uiState.value.session.uid && target.uid.isNotBlank()) return
+        viewModelScope.launch {
+            prefsRepo.saveSession(target)
+            feedCacheRepo.clear()
+            persistedSeenPostIds = emptySet()
+            _uiState.update { s ->
+                val reordered = listOf(target) + s.savedAccounts.filterNot { it.uid == target.uid }
+                s.copy(
+                    session = target,
+                    savedAccounts = reordered,
+                    posts = emptyList(),
+                    notifications = emptyList(),
+                    chats = emptyList(),
+                    profileUsers = emptyList(),
+                    myPosts = emptyList(),
+                    nextMaxId = null,
+                    toastMessage = "已切换账号：${target.screenName}"
+                )
+            }
+            refreshTimeline()
+            refreshInbox(silent = true)
+        }
+    }
+
+    fun logoutAccount(uid: String) {
+        viewModelScope.launch {
+            val remaining = prefsRepo.removeSavedAccount(uid)
+            val isCurrent = _uiState.value.session.uid == uid
+            if (!isCurrent) {
+                _uiState.update { it.copy(savedAccounts = remaining, toastMessage = "已移除该账号") }
+            } else if (remaining.isNotEmpty()) {
+                _uiState.update { it.copy(savedAccounts = remaining) }
+                switchAccount(remaining.first())
+            } else {
+                logout()
+            }
+        }
+    }
+
     fun logout() {
         viewModelScope.launch {
+            val currentUid = _uiState.value.session.uid
             runCatching {
                 CookieManager.getInstance().removeAllCookies(null)
                 CookieManager.getInstance().flush()
             }
+            val remaining = if (currentUid.isNotBlank()) prefsRepo.removeSavedAccount(currentUid) else emptyList()
             prefsRepo.clearSession()
             feedCacheRepo.clear()
             persistedSeenPostIds = emptySet()
             _uiState.update {
                 it.copy(
                     session = StoredSession(),
+                    savedAccounts = remaining,
                     posts = emptyList(),
                     notifications = emptyList(),
                     chats = emptyList(),
@@ -588,6 +652,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { s ->
             s.copy(
                 posts = s.posts.map { if (it.id == postId) transform(it) else it },
+                transientDetailPost = s.transientDetailPost?.let { if (it.id == postId) transform(it) else it },
                 searchResults = s.searchResults?.map { if (it.id == postId) transform(it) else it },
                 myPosts = s.myPosts.map { if (it.id == postId) transform(it) else it },
                 activeUserPosts = s.activeUserPosts.map { if (it.id == postId) transform(it) else it }
@@ -689,6 +754,35 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- Detail, Comments & Sub-Comments ---
+    fun openQuoteDetail(quote: QuotePost) {
+        val rawMid = quote.rawMid
+        val quoteId = rawMid.toLongOrNull() ?: (rawMid.hashCode().toLong() and 0x7FFFFFFFL).coerceAtLeast(1L)
+        val cleanAuthor = quote.author.removePrefix("@").ifBlank { "微博用户" }
+        val quotePost = WeiboPost(
+            id = quoteId,
+            rawMid = rawMid.ifBlank { quoteId.toString() },
+            authorUid = quote.authorUid,
+            author = cleanAuthor,
+            avatarChar = cleanAuthor.firstOrNull()?.toString() ?: "微",
+            avatarStart = Color(0xFF0EA5E9),
+            avatarEnd = Color(0xFF6366F1),
+            verified = false,
+            time = quote.time,
+            source = "原微博",
+            text = quote.text,
+            inlineLinks = quote.inlineLinks,
+            isLongText = quote.isLongText,
+            isExpanded = quote.isExpanded,
+            mediaArts = quote.mediaArts,
+            videoMeta = quote.videoMeta,
+            likes = 0,
+            reposts = 0,
+            commentsCount = 0
+        )
+        _uiState.update { it.copy(transientDetailPost = quotePost) }
+        openDetail(quoteId)
+    }
+
     fun openDetail(postId: Long) {
         _uiState.update {
             it.copy(

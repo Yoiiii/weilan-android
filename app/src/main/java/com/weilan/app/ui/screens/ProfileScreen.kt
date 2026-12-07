@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,8 +29,10 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,6 +74,7 @@ fun ProfileScreen(
     val prefs = LocalWeilanPrefs.current
     val context = LocalContext.current
     var showKeywordsDialog by remember { mutableStateOf(false) }
+    var showAccountManager by remember { mutableStateOf(false) }
 
     val session = state.session
     val displayName = if (state.isLoggedIn) session.screenName.ifBlank { "微博用户" } else "未登录账号"
@@ -202,12 +206,12 @@ fun ProfileScreen(
                                         .clip(CircleShape)
                                         .background(if (state.isLoggedIn) colors.surface2 else colors.accent)
                                         .clickable {
-                                            if (state.isLoggedIn) viewModel.logout() else viewModel.openLoginScreen()
+                                            if (state.isLoggedIn) showAccountManager = true else viewModel.openLoginScreen()
                                         }
                                         .padding(horizontal = 14.dp, vertical = 7.dp)
                                 ) {
                                     Text(
-                                        text = if (state.isLoggedIn) "退出登录" else "登录微博账号",
+                                        text = if (state.isLoggedIn) "账号管理" else "登录微博账号",
                                         color = if (state.isLoggedIn) colors.textPrimary else colors.accentOn,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -417,6 +421,11 @@ fun ProfileScreen(
                 ) {
                     Column {
                         PreferenceRow(
+                            "账号管理",
+                            if (state.savedAccounts.isNotEmpty()) "${state.savedAccounts.size} 个已登录账号" else "未登录"
+                        ) { showAccountManager = true }
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+                        PreferenceRow(
                             "图片加载策略",
                             if (state.wifiOriginalImage) "Wi-Fi 自动原图" else "省流标清模式"
                         ) { viewModel.setWifiOriginalImage(!state.wifiOriginalImage) }
@@ -438,6 +447,143 @@ fun ProfileScreen(
             onRemove = { viewModel.removeBlockedKeyword(it) },
             onDismiss = { showKeywordsDialog = false }
         )
+    }
+
+    if (showAccountManager) {
+        AccountManagerSheet(
+            currentUid = state.session.uid,
+            accounts = state.savedAccounts,
+            onSwitch = { acc ->
+                showAccountManager = false
+                viewModel.switchAccount(acc)
+            },
+            onLogoutAccount = { uid ->
+                viewModel.logoutAccount(uid)
+                if (state.savedAccounts.size <= 1) showAccountManager = false
+            },
+            onAddAccount = {
+                showAccountManager = false
+                viewModel.openAddAccountLogin()
+            },
+            onDismiss = { showAccountManager = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountManagerSheet(
+    currentUid: String,
+    accounts: List<com.weilan.app.data.StoredSession>,
+    onSwitch: (com.weilan.app.data.StoredSession) -> Unit,
+    onLogoutAccount: (String) -> Unit,
+    onAddAccount: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        shape = WeilanRadius.SheetTopShape
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "账号管理",
+                color = colors.textPrimary,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (accounts.isEmpty()) {
+                Text(
+                    text = "当前暂无已登录的微博账号",
+                    color = colors.textTertiary,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            } else {
+                accounts.forEach { acc ->
+                    val isCurrent = acc.uid == currentUid && currentUid.isNotBlank()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(WeilanRadius.InnerShape)
+                            .background(if (isCurrent) colors.accentSoft else colors.surface2)
+                            .clickable { if (!isCurrent) onSwitch(acc) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            GradientAvatar(
+                                char = acc.screenName.firstOrNull()?.toString() ?: "微",
+                                startColor = Color(0xFF6366F1),
+                                endColor = Color(0xFFEC4899),
+                                size = 36.dp,
+                                avatarUrl = acc.avatarUrl.ifBlank { null }
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = acc.screenName.ifBlank { "微博用户" },
+                                        color = colors.textPrimary,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (isCurrent) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(WeilanRadius.MicroShape)
+                                                .background(colors.accent)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text("当前使用", color = colors.accentOn, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "UID ${acc.uid}",
+                                    color = colors.textTertiary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(WeilanRadius.InnerShape)
+                                .background(colors.surface)
+                                .clickable { onLogoutAccount(acc.uid) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text("登出", color = colors.accentText, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .clip(WeilanRadius.PillShape)
+                    .background(colors.accent)
+                    .clickable(onClick = onAddAccount)
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("+ 登录新账号", color = colors.accentOn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 

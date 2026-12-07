@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        requestHighRefreshRate()
 
         setContent {
             val state by viewModel.uiState.collectAsState()
@@ -36,6 +37,29 @@ class MainActivity : ComponentActivity() {
 
             WeilanTheme(prefs = state.prefs) {
                 WeilanApp(viewModel = viewModel)
+            }
+        }
+    }
+
+    /** Request the display's highest supported refresh rate (e.g. 120Hz / 144Hz) */
+    private fun requestHighRefreshRate() {
+        runCatching {
+            val currentDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            } ?: return
+            val modes = currentDisplay.supportedModes
+            val currentMode = currentDisplay.mode
+            val bestMode = modes
+                .filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+                ?: modes.maxByOrNull { it.refreshRate }
+                ?: return
+            window.attributes = window.attributes.apply {
+                preferredDisplayModeId = bestMode.modeId
+                preferredRefreshRate = bestMode.refreshRate
             }
         }
     }

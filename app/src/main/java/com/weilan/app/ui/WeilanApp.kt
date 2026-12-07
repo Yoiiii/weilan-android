@@ -264,6 +264,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                     onSortChange = { viewModel.setCommentSort(it) },
                     onBack = { viewModel.closeDetail() },
                     onAuthorClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
+                    onQuoteClick = { post.quote?.let { viewModel.openQuoteDetail(it) } },
                     onUserClick = { uid -> viewModel.openUserProfile(uid) },
                     onExpandText = { viewModel.expandLongText(post.id, isQuote = false) },
                     onExpandQuoteText = { viewModel.expandLongText(post.id, isQuote = true) },
@@ -402,18 +403,6 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             }
         }
 
-        // 7.5 Embedded Weibo WebView Login Screen
-        AnimatedVisibility(
-            visible = state.loginScreenOpen,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut()
-        ) {
-            WeiboLoginScreen(
-                onLoginCaptured = { cookie -> viewModel.onLoginCookieCaptured(cookie) },
-                onClose = { viewModel.closeLoginScreen() }
-            )
-        }
-
         // 8. Full-Screen Sub-Comment Reply Detail Page (回复详情页)
         val activeSubPair = state.activeSubComment
         val activeSubCommentObj = activeSubPair?.let { (postId, commentId) ->
@@ -450,6 +439,18 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                 state = state,
                 viewModel = viewModel,
                 onClose = { viewModel.setComposeOpen(false) }
+            )
+        }
+
+        // 9.2 Embedded Weibo WebView Login Screen (Above ComposeScreen for multi-account add)
+        AnimatedVisibility(
+            visible = state.loginScreenOpen,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut()
+        ) {
+            WeiboLoginScreen(
+                onLoginCaptured = { cookie -> viewModel.onLoginCookieCaptured(cookie) },
+                onClose = { viewModel.closeLoginScreen() }
             )
         }
 

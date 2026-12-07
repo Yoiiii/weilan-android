@@ -422,6 +422,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.userPostsItems(
             WeiboPostCard(
                 post = post,
                 onPostClick = { viewModel.openDetail(post.id) },
+                onQuoteClick = { post.quote?.let { viewModel.openQuoteDetail(it) } },
                 onExpandText = { viewModel.expandLongText(post.id, isQuote = false) },
                 onExpandQuoteText = { viewModel.expandLongText(post.id, isQuote = true) },
                 onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },

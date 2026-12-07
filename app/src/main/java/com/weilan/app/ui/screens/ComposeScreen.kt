@@ -85,10 +85,10 @@ enum class WeiboVisibility(val label: String, val apiValue: Int) {
 }
 
 private val WEIBO_EMOJIS = listOf(
-    "[微笑]", "[偷笑]", "[允悲]", "[doge]", "[鲜花]",
-    "[心]", "[赞]", "[思考]", "[泪]", "[哈哈]",
-    "[酷]", "[鼓掌]", "[吃瓜]", "[笑cry]", "[抱抱]",
-    "[ok]", "[二哈]", "[喵喵]", "[爱你]", "[摊手]"
+    "🙂", "🤭", "🥹", "🐶", "🌹",
+    "❤️", "👍", "🤔", "😭", "😄",
+    "😎", "👏", "🍉", "😂", "🤗",
+    "👌", "🐕", "🐱", "🥰", "🤷"
 )
 
 private val TAIL_PRESETS = listOf("默认尾巴", "Weilan Android", "Xiaomi 15 Ultra", "Pixel 10 Pro", "iPhone 16 Pro")
@@ -108,6 +108,7 @@ fun ComposeScreen(
     var locationText by remember { mutableStateOf("") }
     var showEmojiPanel by remember { mutableStateOf(false) }
 
+    var showAccountMenu by remember { mutableStateOf(false) }
     var showVisibilityMenu by remember { mutableStateOf(false) }
     var showTailMenu by remember { mutableStateOf(false) }
     var showLocationDialog by remember { mutableStateOf(false) }
@@ -155,32 +156,89 @@ fun ComposeScreen(
                     Icon(Icons.Rounded.Close, "取消", tint = colors.textPrimary, modifier = Modifier.size(18.dp))
                 }
 
-                // Account Switcher Pill
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.surface2)
-                        .clickable { viewModel.openLoginScreen() }
-                        .padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    GradientAvatar(
-                        char = accountName.firstOrNull()?.toString() ?: "微",
-                        startColor = Color(0xFF6366F1),
-                        endColor = Color(0xFFEC4899),
-                        size = 24.dp,
-                        avatarUrl = state.session.avatarUrl.ifBlank { null }
-                    )
-                    Text(
-                        text = accountName,
-                        color = colors.textPrimary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Icon(Icons.Rounded.KeyboardArrowDown, "切换账号", tint = colors.textTertiary, modifier = Modifier.size(16.dp))
+                // Account Switcher Pill + Real Dropdown Menu
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surface2)
+                            .clickable { showAccountMenu = true }
+                            .padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GradientAvatar(
+                            char = accountName.firstOrNull()?.toString() ?: "微",
+                            startColor = Color(0xFF6366F1),
+                            endColor = Color(0xFFEC4899),
+                            size = 24.dp,
+                            avatarUrl = state.session.avatarUrl.ifBlank { null }
+                        )
+                        Text(
+                            text = accountName,
+                            color = colors.textPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(Icons.Rounded.KeyboardArrowDown, "切换账号", tint = colors.textTertiary, modifier = Modifier.size(16.dp))
+                    }
+
+                    DropdownMenu(
+                        expanded = showAccountMenu,
+                        onDismissRequest = { showAccountMenu = false },
+                        containerColor = colors.surface,
+                        shape = WeilanRadius.SheetShape
+                    ) {
+                        state.savedAccounts.forEach { acc ->
+                            val isCurrent = acc.uid == state.session.uid && acc.uid.isNotBlank()
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        GradientAvatar(
+                                            char = acc.screenName.firstOrNull()?.toString() ?: "微",
+                                            startColor = Color(0xFF6366F1),
+                                            endColor = Color(0xFFEC4899),
+                                            size = 24.dp,
+                                            avatarUrl = acc.avatarUrl.ifBlank { null }
+                                        )
+                                        Text(
+                                            text = acc.screenName.ifBlank { acc.uid },
+                                            color = if (isCurrent) colors.accentText else colors.textPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                        if (isCurrent) {
+                                            Text("当前", color = colors.accentText, fontSize = 10.5.sp)
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    showAccountMenu = false
+                                    if (!isCurrent) viewModel.switchAccount(acc)
+                                }
+                            )
+                        }
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "+ 登录新账号",
+                                    color = colors.accentText,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            onClick = {
+                                showAccountMenu = false
+                                viewModel.openAddAccountLogin()
+                            }
+                        )
+                    }
                 }
 
                 // Publish Button
@@ -494,7 +552,7 @@ fun ComposeScreen(
                                             .padding(vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(emoji, color = colors.textPrimary, fontSize = 11.sp, maxLines = 1)
+                                        Text(emoji, fontSize = 20.sp, maxLines = 1)
                                     }
                                 }
                             }

@@ -106,6 +106,7 @@ fun ProfileSubPageScreen(
                         WeiboPostCard(
                             post = post,
                             onPostClick = { viewModel.openDetail(post.id) },
+                            onQuoteClick = { post.quote?.let { viewModel.openQuoteDetail(it) } },
                             onAvatarClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
                             onExpandText = { viewModel.expandLongText(post.id, isQuote = false) },
                             onExpandQuoteText = { viewModel.expandLongText(post.id, isQuote = true) },

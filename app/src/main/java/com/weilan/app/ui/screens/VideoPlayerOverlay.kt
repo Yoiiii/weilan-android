@@ -81,7 +81,7 @@ fun VideoPlayerOverlay(
     onLikeClick: () -> Unit,
     onCommentClick: () -> Unit
 ) {
-    val video = post.videoMeta ?: return
+    val video = post.videoMeta ?: post.quote?.videoMeta ?: return
     val context = LocalContext.current
     val activity = context as? Activity
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE

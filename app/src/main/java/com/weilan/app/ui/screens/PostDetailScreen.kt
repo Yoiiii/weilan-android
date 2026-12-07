@@ -95,6 +95,7 @@ fun PostDetailScreen(
     onSortChange: (CommentSort) -> Unit,
     onBack: () -> Unit,
     onAuthorClick: () -> Unit = {},
+    onQuoteClick: () -> Unit = {},
     onUserClick: (String) -> Unit = {},
     onExpandText: () -> Unit = {},
     onExpandQuoteText: () -> Unit = {},
@@ -231,6 +232,7 @@ fun PostDetailScreen(
                         Spacer(Modifier.height(12.dp))
                         QuotePostBlock(
                             quote = quote,
+                            onQuoteClick = onQuoteClick,
                             onImageClick = onQuoteImageClick,
                             onExpandClick = onExpandQuoteText,
                             onVideoClick = onVideoClick

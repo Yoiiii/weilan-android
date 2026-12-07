@@ -14,11 +14,13 @@ import com.weilan.app.ui.theme.WeilanAccent
 import com.weilan.app.ui.theme.WeilanPrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 private val Context.weilanDataStore: DataStore<Preferences> by preferencesDataStore(name = "weilan_prefs")
 
+@Serializable
 data class StoredSession(
     val cookie: String = "",
     val xsrfToken: String = "",
@@ -40,7 +42,8 @@ data class StoredAppSettings(
     val blockedKeywords: Set<String> = setOf("广告", "推广", "抽奖"),
     val searchHistory: List<String> = emptyList(),
     val lastSeenPostIds: Set<String> = emptySet(),
-    val session: StoredSession = StoredSession()
+    val session: StoredSession = StoredSession(),
+    val savedAccounts: List<StoredSession> = emptyList()
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -63,6 +66,7 @@ class PreferencesRepository(private val context: Context) {
         val FOLLOW_COUNT = stringPreferencesKey("weibo_follow_count")
         val FOLLOWERS_COUNT = stringPreferencesKey("weibo_followers_count")
         val STATUSES_COUNT = stringPreferencesKey("weibo_statuses_count")
+        val SAVED_ACCOUNTS = stringPreferencesKey("saved_accounts")
     }
 
     val settingsFlow: Flow<StoredAppSettings> = context.weilanDataStore.data.map { p ->
@@ -77,6 +81,27 @@ class PreferencesRepository(private val context: Context) {
             runCatching { Json.decodeFromString<List<String>>(raw) }.getOrNull()
         } ?: emptyList()
 
+        val currentSession = StoredSession(
+            cookie = p[Keys.COOKIE] ?: "",
+            xsrfToken = p[Keys.XSRF] ?: "",
+            uid = p[Keys.UID] ?: "",
+            screenName = p[Keys.SCREEN_NAME] ?: "",
+            avatarUrl = p[Keys.AVATAR_URL] ?: "",
+            coverUrl = p[Keys.COVER_URL] ?: "",
+            description = p[Keys.DESCRIPTION] ?: "",
+            followCount = p[Keys.FOLLOW_COUNT]?.toIntOrNull() ?: 0,
+            followersCount = p[Keys.FOLLOWERS_COUNT]?.toIntOrNull() ?: 0,
+            statusesCount = p[Keys.STATUSES_COUNT]?.toIntOrNull() ?: 0
+        )
+        val parsedAccounts = p[Keys.SAVED_ACCOUNTS]?.let { raw ->
+            runCatching { Json.decodeFromString<List<StoredSession>>(raw) }.getOrNull()
+        } ?: emptyList()
+        val mergedAccounts = if (currentSession.isLoggedIn && parsedAccounts.none { it.uid == currentSession.uid && currentSession.uid.isNotBlank() }) {
+            listOf(currentSession) + parsedAccounts
+        } else {
+            parsedAccounts
+        }
+
         StoredAppSettings(
             prefs = WeilanPrefs(
                 isDark = p[Keys.IS_DARK] ?: true,
@@ -88,18 +113,8 @@ class PreferencesRepository(private val context: Context) {
             blockedKeywords = p[Keys.BLOCKED_KEYWORDS] ?: setOf("广告", "推广", "抽奖"),
             searchHistory = history,
             lastSeenPostIds = p[Keys.LAST_SEEN_POST_IDS] ?: emptySet(),
-            session = StoredSession(
-                cookie = p[Keys.COOKIE] ?: "",
-                xsrfToken = p[Keys.XSRF] ?: "",
-                uid = p[Keys.UID] ?: "",
-                screenName = p[Keys.SCREEN_NAME] ?: "",
-                avatarUrl = p[Keys.AVATAR_URL] ?: "",
-                coverUrl = p[Keys.COVER_URL] ?: "",
-                description = p[Keys.DESCRIPTION] ?: "",
-                followCount = p[Keys.FOLLOW_COUNT]?.toIntOrNull() ?: 0,
-                followersCount = p[Keys.FOLLOWERS_COUNT]?.toIntOrNull() ?: 0,
-                statusesCount = p[Keys.STATUSES_COUNT]?.toIntOrNull() ?: 0
-            )
+            session = currentSession,
+            savedAccounts = mergedAccounts
         )
     }
 
@@ -147,7 +162,28 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.FOLLOW_COUNT] = session.followCount.toString()
             it[Keys.FOLLOWERS_COUNT] = session.followersCount.toString()
             it[Keys.STATUSES_COUNT] = session.statusesCount.toString()
+            if (session.isLoggedIn) {
+                val existing = it[Keys.SAVED_ACCOUNTS]?.let { raw ->
+                    runCatching { Json.decodeFromString<List<StoredSession>>(raw) }.getOrNull()
+                } ?: emptyList()
+                val updated = listOf(session) + existing.filterNot { acc ->
+                    (session.uid.isNotBlank() && acc.uid == session.uid) || acc.cookie == session.cookie
+                }
+                it[Keys.SAVED_ACCOUNTS] = Json.encodeToString(updated.take(10))
+            }
         }
+    }
+
+    suspend fun removeSavedAccount(uid: String): List<StoredSession> {
+        var remaining: List<StoredSession> = emptyList()
+        context.weilanDataStore.edit {
+            val existing = it[Keys.SAVED_ACCOUNTS]?.let { raw ->
+                runCatching { Json.decodeFromString<List<StoredSession>>(raw) }.getOrNull()
+            } ?: emptyList()
+            remaining = existing.filterNot { acc -> acc.uid == uid }
+            it[Keys.SAVED_ACCOUNTS] = Json.encodeToString(remaining)
+        }
+        return remaining
     }
 
     suspend fun clearSession() {

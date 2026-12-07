@@ -106,7 +106,7 @@ class WeiboApiClient {
             val userInfo = profileJson?.obj("data")?.obj("userInfo")
             if (userInfo != null) {
                 screenName = userInfo.str("screen_name") ?: screenName
-                avatarUrl = fixUrl(userInfo.str("avatar_hd") ?: userInfo.str("profile_image_url").orEmpty())
+                avatarUrl = resolveAvatarUrl(userInfo)
                 coverUrl = fixUrl(
                     userInfo.str("cover_image_phone")
                         ?: userInfo.str("cover_image")
@@ -266,7 +266,7 @@ class WeiboApiClient {
                 val obj = el.asObj() ?: return@mapNotNull null
                 val user = obj.obj("user")
                 val author = user?.str("screen_name") ?: "微博用户"
-                val avatarUrl = fixUrl(user?.str("avatar_hd") ?: user?.str("profile_image_url").orEmpty())
+                val avatarUrl = resolveAvatarUrl(user)
                 val badge = parseVerifiedBadge(user)
                 val vipLevel = user?.int("mbrank") ?: 0
                 val isSvip = (user?.int("mbtype") ?: 0) >= 12
@@ -324,7 +324,7 @@ class WeiboApiClient {
     private fun parseSubComment(sObj: JsonObject, parentAuthor: String): SubComment {
         val sUser = sObj.obj("user")
         val sAuthor = sUser?.str("screen_name") ?: "微博用户"
-        val sAvatar = fixUrl(sUser?.str("avatar_hd") ?: sUser?.str("profile_image_url").orEmpty())
+        val sAvatar = resolveAvatarUrl(sUser)
         val rawText = cleanHtml(sObj.str("text").orEmpty())
         val replyMatch = Regex("^回复@([^:：\\s]+)[:：]\\s*").find(rawText)
         val replyTo = replyMatch?.groupValues?.getOrNull(1)?.ifBlank { parentAuthor } ?: parentAuthor
@@ -360,7 +360,7 @@ class WeiboApiClient {
                 val obj = el.asObj() ?: return@mapNotNull null
                 val user = obj.obj("user")
                 val author = user?.str("screen_name") ?: "微博用户"
-                val avatarUrl = fixUrl(user?.str("avatar_hd") ?: user?.str("profile_image_url").orEmpty())
+                val avatarUrl = resolveAvatarUrl(user)
                 PostRepostItem(
                     id = obj.long("id") ?: System.nanoTime(),
                     authorUid = user?.str("id") ?: user?.long("id")?.toString().orEmpty(),
@@ -392,7 +392,7 @@ class WeiboApiClient {
                 val obj = el.asObj() ?: return@mapNotNull null
                 val user = obj.obj("user")
                 val author = user?.str("screen_name") ?: "微博用户"
-                val avatarUrl = fixUrl(user?.str("avatar_hd") ?: user?.str("profile_image_url").orEmpty())
+                val avatarUrl = resolveAvatarUrl(user)
                 PostLikeItem(
                     id = obj.long("id") ?: System.nanoTime(),
                     authorUid = user?.str("id") ?: user?.long("id")?.toString().orEmpty(),
@@ -622,7 +622,7 @@ class WeiboApiClient {
                     users += WeiboUserItem(
                         uid = id,
                         screenName = name,
-                        avatarUrl = fixUrl(u.str("avatar_hd") ?: u.str("profile_image_url").orEmpty()).ifBlank { null },
+                        avatarUrl = resolveAvatarUrl(u).ifBlank { null },
                         description = item.str("desc1") ?: u.str("description").orEmpty(),
                         followersText = item.str("desc2") ?: "粉丝 ${u.int("followers_count") ?: 0}",
                         verified = u.bool("verified") ?: false,
@@ -645,10 +645,7 @@ class WeiboApiClient {
             fun parseUserNotif(obj: JsonObject, type: String, defaultChar: String, c1: Color, c2: Color, text: String): InboxNotification {
                 val user = obj.obj("user")
                 val name = user?.str("screen_name") ?: "微博用户"
-                val rawAvatar = user?.str("avatar_hd")
-                    ?: user?.str("profile_image_url")
-                    ?: user?.str("avatar_large")
-                    ?: ""
+                val rawAvatar = resolveAvatarUrl(user)
                 val (isLive, _) = parseLiveInfo(user, null, user?.str("id").orEmpty())
                 return InboxNotification(
                     id = obj.long("id") ?: System.nanoTime(),
@@ -705,11 +702,7 @@ class WeiboApiClient {
                 val user = obj.obj("user") ?: obj.obj("target_user") ?: obj.obj("sender") ?: return@mapNotNull null
                 val uid = user.str("id") ?: user.long("id")?.toString() ?: return@mapNotNull null
                 val name = user.str("screen_name") ?: "微博用户"
-                val rawAvatar = user.str("avatar_hd")
-                    ?: user.str("profile_image_url")
-                    ?: user.str("avatar_large")
-                    ?: user.str("profile_img")
-                    ?: ""
+                val rawAvatar = resolveAvatarUrl(user).ifBlank { fixUrl(user.str("profile_img").orEmpty()) }
                 val (isLive, _) = parseLiveInfo(user, null, uid)
                 val preview = cleanHtml(obj.str("text").orEmpty()).ifBlank { "[消息]" }
                 val time = formatCreatedAt(obj.str("created_at").orEmpty())
@@ -856,12 +849,7 @@ class WeiboApiClient {
         val user = mblog.obj("user")
         val authorUid = user?.str("id") ?: user?.long("id")?.toString().orEmpty()
         val author = user?.str("screen_name") ?: "微博用户"
-        val avatarUrl = fixUrl(
-            user?.str("avatar_hd")
-                ?: user?.str("profile_image_url")
-                ?: user?.str("avatar_large")
-                ?: ""
-        )
+        val avatarUrl = resolveAvatarUrl(user)
         val verified = user?.bool("verified") ?: false
         val verifiedBadge = parseVerifiedBadge(user)
         val vipLevel = user?.int("mbrank") ?: 0
@@ -1126,6 +1114,21 @@ class WeiboApiClient {
             "[礼物]" to "🎁", "[红包]" to "🧧", "[烟花]" to "🎆", "[庆祝]" to "🎉",
             "[干杯]" to "🍻", "[咖啡]" to "☕", "[音乐]" to "🎵", "[单身狗]" to "🐕"
         )
+    }
+
+    /**
+     * 优先使用微博官方裁剪后的 profile_image_url（保留 crop.x.y.w.h 裁剪区域，解决非标准头像居中偏位问题），
+     * 并将 50px 小图提升为 180px 清晰度；若无则回退 avatar_large / avatar_hd。
+     */
+    private fun resolveAvatarUrl(user: JsonObject?): String {
+        if (user == null) return ""
+        val cropped = fixUrl(user.str("profile_image_url").orEmpty())
+        if (cropped.isNotBlank()) {
+            return cropped.replace(Regex("(\\.\\d+\\.\\d+\\.\\d+\\.\\d+)\\.50/"), "$1.180/")
+        }
+        val large = fixUrl(user.str("avatar_large").orEmpty())
+        if (large.isNotBlank()) return large
+        return fixUrl(user.str("avatar_hd").orEmpty())
     }
 
     private fun fixUrl(raw: String): String {
