@@ -151,27 +151,66 @@ class WeiboApiClient {
         }
     }
 
-    /** Fetch real-time Weibo Hot Search by exact containerId + parse dynamic tabsInfo from Weibo */
+    /** Fetch real-time Weibo Hot Search via weibo.com/ajax/statuses/hot_band (ad-free, reliable) with m.weibo.cn fallback */
     suspend fun fetchHotSearch(
         cookie: String = "",
-        containerId: String = "106003type=25&t=3&disable_hot=1&filter_type=realtimehot"
+        boardKey: String = "hot_all"
     ): Result<HotSearchResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val encodedCid = URLEncoder.encode(containerId, "UTF-8")
-            val url = "https://m.weibo.cn/api/container/getIndex?containerid=$encodedCid"
-            val root = executeJson(buildRequest(url, cookie).get().build())
-                ?: error("获取实时热搜失败")
-            val dataObj = root.obj("data")
+            val ajaxReq = Request.Builder()
+                .url("https://weibo.com/ajax/statuses/hot_band")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+                .header("Referer", "https://weibo.com/")
+                .header("Accept", "application/json, text/plain, */*")
+                .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+                .get()
+                .build()
 
-            // Parse real Weibo tabsInfo if returned by server
-            val dynamicTabs = dataObj?.obj("tabsInfo")?.arr("tabs").orEmpty().mapNotNull { tEl ->
-                val tObj = tEl.asObj() ?: return@mapNotNull null
-                val title = tObj.str("title")?.trim().orEmpty()
-                val cid = tObj.str("containerid")?.trim().orEmpty()
-                if (title.isNotBlank() && cid.isNotBlank()) HotBoardTab(title, cid) else null
+            val ajaxRoot = executeJson(ajaxReq)
+            val bandList = ajaxRoot?.obj("data")?.arr("band_list")
+            if (bandList != null && bandList.isNotEmpty()) {
+                val entKeywords = listOf("艺人", "综艺", "剧集", "电影", "音乐", "演出", "明星", "动漫", "娱乐", "影视")
+                val newsKeywords = listOf("新闻", "民生", "时政", "财经", "社会", "国际", "海外", "科技", "教育", "汽车", "互联网", "体育")
+
+                val rawEntries = bandList.mapNotNull { el ->
+                    val obj = el.asObj() ?: return@mapNotNull null
+                    if ((obj.int("is_ad") ?: 0) == 1 || (obj.int("topic_ad") ?: 0) == 1) return@mapNotNull null
+                    val word = obj.str("word")?.trim().orEmpty()
+                    if (word.isBlank()) return@mapNotNull null
+                    val num = obj.long("num") ?: obj.long("raw_hot") ?: 0L
+                    val label = obj.str("label_name")?.trim().orEmpty()
+                    val cat = (obj.str("category").orEmpty() + " " + obj.str("flag_desc").orEmpty()).trim()
+                    QuadEntry(word, num, label, cat)
+                }
+
+                val filtered = when (boardKey) {
+                    "hot_ent" -> rawEntries.filter { e -> entKeywords.any { k -> e.cat.contains(k) } }
+                    "hot_news" -> rawEntries.filter { e -> newsKeywords.any { k -> e.cat.contains(k) } }
+                    "hot_rising" -> rawEntries.filter { e -> e.label in listOf("新", "沸", "爆") }
+                        .ifEmpty { rawEntries.take(20) }
+                    else -> rawEntries
+                }.ifEmpty { rawEntries }.take(25)
+
+                val maxHeat = filtered.maxOfOrNull { it.num }?.coerceAtLeast(1L) ?: 1L
+                val items = filtered.mapIndexed { idx, e ->
+                    val pct = if (e.num > 0) (e.num.toFloat() / maxHeat.toFloat()).coerceIn(0.18f, 1f)
+                    else (1f - idx * 0.04f).coerceIn(0.2f, 1f)
+                    HotSearchItem(
+                        rank = idx + 1,
+                        title = e.word,
+                        heat = if (e.num >= 10000) String.format("%.1f 万", e.num / 10000.0) else e.num.toString(),
+                        tag = e.label,
+                        percent = pct
+                    )
+                }
+                return@runCatching HotSearchResult(items = items, tabs = emptyList())
             }
 
-            val cards = dataObj?.arr("cards").orEmpty()
+            // Fallback to m.weibo.cn mobile realtimehot
+            val url = "https://m.weibo.cn/api/container/getIndex?containerid=106003type%3D25%26t%3D3%26disable_hot%3D1%26filter_type%3Drealtimehot"
+            val root = executeJson(buildRequest(url, cookie).get().build())
+                ?: error("获取实时热搜失败")
+            val cards = root.obj("data")?.arr("cards").orEmpty()
             val items = mutableListOf<HotSearchItem>()
             var rankCounter = 1
             for (cardEl in cards) {
@@ -190,14 +229,12 @@ class WeiboApiClient {
                         iconUrl.contains("boom") || iconUrl.contains("bao") -> "爆"
                         else -> ""
                     }
-                    val heatText = formatHeat(extr)
-                    val pct = (1f - (rankCounter - 1) * 0.055f).coerceIn(0.22f, 1f)
                     items += HotSearchItem(
                         rank = rankCounter++,
                         title = title,
-                        heat = heatText,
+                        heat = formatHeat(extr),
                         tag = tag,
-                        percent = pct,
+                        percent = (1f - (rankCounter - 2) * 0.045f).coerceIn(0.2f, 1f),
                         scheme = entry.str("scheme")
                     )
                     if (items.size >= 20) break
@@ -205,9 +242,11 @@ class WeiboApiClient {
                 if (items.size >= 20) break
             }
             if (items.isEmpty()) error("热搜列表为空")
-            HotSearchResult(items = items, tabs = dynamicTabs)
+            HotSearchResult(items = items, tabs = emptyList())
         }
     }
+
+    private data class QuadEntry(val word: String, val num: Long, val label: String, val cat: String)
 
     /** Fetch real threaded comments (including sub-comments) */
     suspend fun fetchComments(cookie: String, xsrf: String, postMid: String): Result<List<PostComment>> = withContext(Dispatchers.IO) {

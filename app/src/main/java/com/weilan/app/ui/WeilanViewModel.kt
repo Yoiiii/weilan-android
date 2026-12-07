@@ -44,10 +44,10 @@ enum class CommentSort(val label: String) { HOT("按热度"), TIME("按时间") 
 enum class ProfileSubPage(val title: String) { FOLLOWING("我的关注"), FOLLOWERS("我的粉丝"), MY_POSTS("我的微博") }
 
 val DEFAULT_WEIBO_HOT_TABS = listOf(
-    HotBoardTab("热搜榜", "106003type=25&t=3&disable_hot=1&filter_type=realtimehot"),
-    HotBoardTab("文娱榜", "106003type=25&t=3&disable_hot=1&filter_type=fun"),
-    HotBoardTab("体育榜", "106003type=25&t=3&disable_hot=1&filter_type=sport"),
-    HotBoardTab("游戏榜", "106003type=25&t=3&disable_hot=1&filter_type=game")
+    HotBoardTab("热搜榜", "hot_all"),
+    HotBoardTab("文娱榜", "hot_ent"),
+    HotBoardTab("要闻榜", "hot_news"),
+    HotBoardTab("实时上升", "hot_rising")
 )
 
 data class LightboxState(val postId: Long, val index: Int, val isQuoteMedia: Boolean = false)
