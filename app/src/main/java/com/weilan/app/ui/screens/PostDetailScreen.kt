@@ -55,6 +55,8 @@ import com.weilan.app.ui.components.GradientAvatar
 import com.weilan.app.ui.components.QuotePostBlock
 import com.weilan.app.ui.components.RichWeiboText
 import com.weilan.app.ui.components.UserBadgesRow
+import com.weilan.app.ui.components.WeiboArticlePreviewCard
+import com.weilan.app.ui.components.WeiboVideoPreviewCard
 import com.weilan.app.ui.theme.LocalWeilanColors
 import com.weilan.app.ui.theme.WeilanRadius
 
@@ -69,6 +71,7 @@ fun PostDetailScreen(
     onExpandQuoteText: () -> Unit = {},
     onImageClick: (Int) -> Unit,
     onQuoteImageClick: (Int) -> Unit = {},
+    onVideoClick: () -> Unit = {},
     onCommentLike: (Long) -> Unit,
     onOpenSubComments: (Long) -> Unit,
     onSendComment: (String, String?) -> Unit,
@@ -185,12 +188,21 @@ fun PostDetailScreen(
                         Spacer(Modifier.height(12.dp))
                         BentoMediaGrid(mediaArts = post.mediaArts, onImageClick = onImageClick)
                     }
+                    post.videoMeta?.let { video ->
+                        Spacer(Modifier.height(12.dp))
+                        WeiboVideoPreviewCard(video = video, onClick = onVideoClick, height = 200.dp)
+                    }
+                    post.articleCard?.let { article ->
+                        Spacer(Modifier.height(12.dp))
+                        WeiboArticlePreviewCard(article = article)
+                    }
                     post.quote?.let { quote ->
                         Spacer(Modifier.height(12.dp))
                         QuotePostBlock(
                             quote = quote,
                             onImageClick = onQuoteImageClick,
-                            onExpandClick = onExpandQuoteText
+                            onExpandClick = onExpandQuoteText,
+                            onVideoClick = onVideoClick
                         )
                     }
                 }

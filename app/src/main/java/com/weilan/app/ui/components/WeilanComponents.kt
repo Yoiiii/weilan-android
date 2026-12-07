@@ -669,6 +669,102 @@ fun QuotePostBlock(
 }
 
 @Composable
+fun WeiboVideoPreviewCard(
+    video: com.weilan.app.data.VideoMeta,
+    onClick: () -> Unit,
+    height: Dp = 180.dp
+) {
+    val colors = LocalWeilanColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(WeilanRadius.InnerShape)
+            .border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, WeilanRadius.InnerShape)
+            .background(Brush.linearGradient(listOf(video.startColor, video.endColor)))
+            .clickable(onClick = onClick)
+    ) {
+        if (!video.coverUrl.isNullOrBlank()) {
+            WeiboNetworkImage(
+                url = video.coverUrl,
+                contentDescription = video.title,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(Color(0x78000000))
+                .border(1.dp, Color(0x44FFFFFF), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = "播放视频",
+                tint = Color.White,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000))))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = video.title,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(WeilanRadius.MicroShape)
+                    .background(Color(0x88000000))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(video.duration, color = Color.White, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun WeiboArticlePreviewCard(
+    article: com.weilan.app.data.ArticleCard
+) {
+    val colors = LocalWeilanColors.current
+    val openInAppUrl = LocalOpenInAppUrl.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(WeilanRadius.InnerShape)
+            .background(colors.surface2)
+            .border(1.dp, colors.border, WeilanRadius.InnerShape)
+            .let { mod ->
+                if (!article.url.isNullOrBlank()) {
+                    mod.clickable { openInAppUrl(article.url, article.title) }
+                } else mod
+            }
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(article.tag, color = colors.accentText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(article.title, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(article.summary, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+    }
+}
+
+@Composable
 fun WeiboPostCard(
     post: WeiboPost,
     onPostClick: () -> Unit,
@@ -779,91 +875,13 @@ fun WeiboPostCard(
             // Video Preview Card
             post.videoMeta?.let { video ->
                 Spacer(Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .clip(WeilanRadius.InnerShape)
-                        .border(WeilanRadius.MediaStrokeWidth, colors.mediaStroke, WeilanRadius.InnerShape)
-                        .background(Brush.linearGradient(listOf(video.startColor, video.endColor)))
-                        .clickable(onClick = onVideoClick)
-                ) {
-                    if (!video.coverUrl.isNullOrBlank()) {
-                        WeiboNetworkImage(
-                            url = video.coverUrl,
-                            contentDescription = video.title,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x78000000))
-                            .border(1.dp, Color(0x44FFFFFF), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "播放视频",
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000))))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = video.title,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(WeilanRadius.MicroShape)
-                                .background(Color(0x88000000))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(video.duration, color = Color.White, fontSize = 11.sp)
-                        }
-                    }
-                }
+                WeiboVideoPreviewCard(video = video, onClick = onVideoClick)
             }
 
             // Deep Article Preview Card
             post.articleCard?.let { article ->
-                val openInAppUrl = LocalOpenInAppUrl.current
                 Spacer(Modifier.height(10.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(WeilanRadius.InnerShape)
-                        .background(colors.surface2)
-                        .border(1.dp, colors.border, WeilanRadius.InnerShape)
-                        .let { mod ->
-                            if (!article.url.isNullOrBlank()) {
-                                mod.clickable { openInAppUrl(article.url, article.title) }
-                            } else mod
-                        }
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(article.tag, color = colors.accentText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    Text(article.title, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(article.summary, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 18.sp)
-                }
+                WeiboArticlePreviewCard(article = article)
             }
 
             // Tonal Nested Quote Card (full text + images + video)

@@ -261,6 +261,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                     onExpandQuoteText = { viewModel.expandLongText(post.id, isQuote = true) },
                     onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
                     onQuoteImageClick = { idx -> viewModel.openLightbox(post.id, idx, isQuoteMedia = true) },
+                    onVideoClick = { viewModel.openVideo(post.id) },
                     onCommentLike = { cId -> viewModel.toggleCommentLike(post.id, cId) },
                     onOpenSubComments = { cId -> viewModel.openSubCommentSheet(post.id, cId) },
                     onSendComment = { txt, target -> viewModel.addComment(post.id, txt, target) },
