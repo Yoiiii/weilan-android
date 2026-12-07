@@ -145,8 +145,8 @@ fun InboxScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
                     Row(
@@ -180,7 +180,7 @@ fun InboxScreen(
                     items(state.chats, key = { it.id }) { chat ->
                         val lastMsg = chat.messages.lastOrNull()?.text ?: ""
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier
@@ -188,7 +188,7 @@ fun InboxScreen(
                                 .clickable { viewModel.openChat(chat.id) }
                         ) {
                             Row(
-                                modifier = Modifier.padding(14.dp),
+                                modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 GradientAvatar(
@@ -262,12 +262,12 @@ fun InboxScreen(
                     }
                     items(filteredNotifs, key = { it.id }) { item ->
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
                                 Box {
                                     GradientAvatar(
                                         char = item.avatarChar,

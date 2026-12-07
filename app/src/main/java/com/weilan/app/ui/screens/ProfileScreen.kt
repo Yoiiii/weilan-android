@@ -129,13 +129,13 @@ fun ProfileScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 116.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 116.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Profile Hero Card
             item {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()
@@ -248,14 +248,14 @@ fun ProfileScreen(
             // Appearance & Reading Customization Card
             item {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         // 1. 8 Curated Accents
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -397,7 +397,7 @@ fun ProfileScreen(
             // Extra Settings Rows
             item {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = colors.surface,
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()

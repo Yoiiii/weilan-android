@@ -278,8 +278,8 @@ fun DiscoverScreen(
             ) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 112.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Search History Section (shown whenever history exists or search box is focused)
                     if (state.searchHistory.isNotEmpty() || searchFocused) {
@@ -416,12 +416,12 @@ fun DiscoverScreen(
                     // Editorial Hot Search Card
                     item {
                         Surface(
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
+                            Column(modifier = Modifier.padding(12.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,

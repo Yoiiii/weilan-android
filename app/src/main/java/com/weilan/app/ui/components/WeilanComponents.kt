@@ -447,7 +447,7 @@ fun BentoMediaGrid(
     onImageClick: (Int) -> Unit
 ) {
     if (mediaArts.isEmpty()) return
-    val outerShape = RoundedCornerShape(16.dp)
+    val outerShape = RoundedCornerShape(7.dp)
     when {
         mediaArts.size == 1 -> {
             val art = mediaArts[0]
@@ -567,11 +567,11 @@ fun QuotePostBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(quoteBg)
-            .border(0.8.dp, colors.border, RoundedCornerShape(16.dp))
+            .border(0.8.dp, colors.border, RoundedCornerShape(8.dp))
             .animateContentSize()
-            .padding(12.dp),
+            .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
@@ -610,7 +610,7 @@ fun QuotePostBlock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(165.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(7.dp))
                     .background(Brush.linearGradient(listOf(video.startColor, video.endColor)))
                     .clickable(onClick = onVideoClick)
             ) {
@@ -682,7 +682,7 @@ fun WeiboPostCard(
                 .fillMaxWidth()
                 .clickable(onClick = onPostClick)
                 .animateContentSize()
-                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
         ) {
             // Author Row
             Row(
@@ -772,7 +772,7 @@ fun WeiboPostCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(180.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(7.dp))
                         .background(Brush.linearGradient(listOf(video.startColor, video.endColor)))
                         .clickable(onClick = onVideoClick)
                 ) {
@@ -837,15 +837,15 @@ fun WeiboPostCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(colors.surface2)
-                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+                        .border(1.dp, colors.border, RoundedCornerShape(8.dp))
                         .let { mod ->
                             if (!article.url.isNullOrBlank()) {
                                 mod.clickable { openInAppUrl(article.url, article.title) }
                             } else mod
                         }
-                        .padding(14.dp),
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(article.tag, color = colors.accentText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -943,8 +943,8 @@ fun WeiboPostCard(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 5.dp),
-            shape = RoundedCornerShape(20.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(12.dp),
             color = colors.surface,
             border = BorderStroke(1.dp, colors.border)
         ) {
