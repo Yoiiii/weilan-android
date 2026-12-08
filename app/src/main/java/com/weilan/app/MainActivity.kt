@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -24,10 +25,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsState()
-            val isDark = state.prefs.isDark
+            val systemDark = isSystemInDarkTheme()
+            val effectiveDark = if (state.customSettings.nightFollowSystem) systemDark else state.prefs.isDark
+            val effectivePrefs = state.prefs.copy(isDark = effectiveDark)
 
-            LaunchedEffect(isDark) {
-                val barStyle = if (isDark) {
+            LaunchedEffect(effectiveDark) {
+                val barStyle = if (effectiveDark) {
                     SystemBarStyle.dark(Color.TRANSPARENT)
                 } else {
                     SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
@@ -35,7 +38,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
             }
 
-            WeilanTheme(prefs = state.prefs) {
+            WeilanTheme(prefs = effectivePrefs) {
                 WeilanApp(viewModel = viewModel)
             }
         }

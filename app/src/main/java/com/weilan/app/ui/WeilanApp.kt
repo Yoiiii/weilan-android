@@ -91,6 +91,7 @@ import com.weilan.app.ui.screens.ChatDetailScreen
 import com.weilan.app.ui.screens.ComposeScreen
 import com.weilan.app.ui.screens.DiscoverScreen
 import com.weilan.app.ui.screens.GalleryLightboxOverlay
+import com.weilan.app.ui.screens.GlobalSearchOverlayScreen
 import com.weilan.app.ui.screens.HomeScreen
 import com.weilan.app.ui.screens.InAppWebViewScreen
 import com.weilan.app.ui.screens.InboxScreen
@@ -98,6 +99,7 @@ import com.weilan.app.ui.screens.LiveRoomScreen
 import com.weilan.app.ui.screens.PostDetailScreen
 import com.weilan.app.ui.screens.ProfileScreen
 import com.weilan.app.ui.screens.ProfileSubPageScreen
+import com.weilan.app.ui.screens.SettingsAndHubScreen
 import com.weilan.app.ui.screens.SingleImageLightboxOverlay
 import com.weilan.app.ui.screens.SubCommentDetailScreen
 import com.weilan.app.ui.screens.UserProfileScreen
@@ -121,9 +123,6 @@ fun WeilanApp(viewModel: WeilanViewModel) {
     }
 
     // Predictive Back handling for overlays, sub-pages, search state & non-home tabs
-    val hasActiveDiscoverSearch = state.currentTab == MainTab.DISCOVER &&
-        (state.searchResults != null || state.isSearching || state.searchQuery.isNotBlank())
-
     BackHandler(
         enabled = state.loginScreenOpen ||
             state.activeWebPage != null ||
@@ -139,7 +138,8 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             state.activeDetailPostId != null ||
             state.activeChatId != null ||
             state.activeProfileSubPage != null ||
-            hasActiveDiscoverSearch ||
+            state.activeSettingsPage != null ||
+            state.searchOverlayOpen ||
             state.currentTab != MainTab.HOME
     ) {
         when {
@@ -156,7 +156,11 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             state.activeDetailPostId != null -> viewModel.closeDetail()
             state.activeChatId != null -> viewModel.closeChat()
             state.activeProfileSubPage != null -> viewModel.closeProfileSubPage()
-            hasActiveDiscoverSearch -> viewModel.clearSearch()
+            state.activeSettingsPage != null -> viewModel.closeSettingsPage()
+            state.searchOverlayOpen -> {
+                if (state.searchResults != null || state.searchQuery.isNotBlank()) viewModel.clearSearch()
+                else viewModel.closeSearchOverlay()
+            }
             state.currentTab != MainTab.HOME -> viewModel.selectTab(MainTab.HOME)
         }
     }
@@ -176,7 +180,15 @@ fun WeilanApp(viewModel: WeilanViewModel) {
     ) + fadeOut(tween(170))
 
     CompositionLocalProvider(
-        LocalOpenInAppUrl provides { url, title -> viewModel.openInAppWeb(url, title) },
+        LocalOpenInAppUrl provides { url, title ->
+            if (state.customSettings.useInAppBrowser) {
+                viewModel.openInAppWeb(url, title)
+            } else {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                }
+            }
+        },
         LocalPreferOriginalImage provides state.wifiOriginalImage
     ) {
     Box(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
@@ -199,38 +211,82 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             }
         }
 
-        // 2. Floating Compose Squircle FAB with Spring Scale Transition
+        // 2. Floating Compose Squircle FAB (honors fabAction & fabOnLeft)
+        val fabAction = state.customSettings.fabAction
+        val showFab = state.currentTab == MainTab.HOME &&
+            fabAction != "隐藏按钮" &&
+            !state.dockHiddenByScroll &&
+            state.activeDetailPostId == null &&
+            state.activeVideoPostId == null &&
+            !state.searchOverlayOpen &&
+            state.activeSettingsPage == null
         AnimatedVisibility(
-            visible = state.currentTab == MainTab.HOME && state.activeDetailPostId == null && state.activeVideoPostId == null,
+            visible = showFab,
             enter = scaleIn(spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)) + fadeIn(tween(180)),
             exit = scaleOut(tween(150)) + fadeOut(tween(150)),
             modifier = Modifier
-                .align(Alignment.BottomEnd)
+                .align(if (state.customSettings.fabOnLeft) Alignment.BottomStart else Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 18.dp, bottom = 92.dp)
+                .padding(
+                    start = if (state.customSettings.fabOnLeft) 18.dp else 0.dp,
+                    end = if (state.customSettings.fabOnLeft) 0.dp else 18.dp,
+                    bottom = 92.dp
+                )
         ) {
             FloatingActionButton(
-                onClick = { viewModel.setComposeOpen(true) },
+                onClick = {
+                    when (fabAction) {
+                        "刷新时间线" -> viewModel.refreshTimeline()
+                        "回到顶部" -> viewModel.selectTab(MainTab.HOME)
+                        else -> viewModel.setComposeOpen(true)
+                    }
+                },
                 shape = WeilanRadius.PillShape,
                 containerColor = colors.accent,
                 contentColor = colors.accentOn,
                 elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
                 modifier = Modifier.size(54.dp)
             ) {
-                Icon(HtmlOutlineIcons.EditPen, contentDescription = "发微博", modifier = Modifier.size(22.dp))
+                Icon(HtmlOutlineIcons.EditPen, contentDescription = fabAction, modifier = Modifier.size(22.dp))
             }
         }
 
-        // 3. Floating Glass Pill Bottom Navigation Dock
-        FloatingPillDock(
-            currentTab = state.currentTab,
-            hasUnreadInbox = state.hasUnreadInbox,
-            onSelectTab = { viewModel.selectTab(it) },
+        // 3. Floating Glass Pill Bottom Navigation Dock (honors hideDockOnScroll)
+        AnimatedVisibility(
+            visible = !state.dockHiddenByScroll,
+            enter = slideInVertically(tween(220)) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(160)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 14.dp)
-        )
+        ) {
+            FloatingPillDock(
+                currentTab = state.currentTab,
+                hasUnreadInbox = state.hasUnreadInbox,
+                onSelectTab = { viewModel.selectTab(it) }
+            )
+        }
+
+        // 3.2 Dedicated Global Search & Hot Search Board Slide-Over Screen
+        AnimatedVisibility(
+            visible = state.searchOverlayOpen,
+            enter = pushEnter,
+            exit = pushExit
+        ) {
+            GlobalSearchOverlayScreen(state = state, viewModel = viewModel)
+        }
+
+        // 3.4 Settings Center & Feature Hub Slide-Over Screen
+        AnimatedVisibility(
+            visible = state.activeSettingsPage != null,
+            enter = pushEnter,
+            exit = pushExit
+        ) {
+            state.activeSettingsPage?.let { page ->
+                SettingsAndHubScreen(page = page, state = state, viewModel = viewModel)
+            }
+        }
 
         // 3.5 Profile Sub-Page (Following / Followers / My Posts)
         AnimatedVisibility(
@@ -558,8 +614,8 @@ private fun FloatingPillDock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             DockNavItem(HtmlOutlineIcons.Home, "首页", currentTab == MainTab.HOME, false) { onSelectTab(MainTab.HOME) }
-            DockNavItem(HtmlOutlineIcons.Search, "发现", currentTab == MainTab.DISCOVER, false) { onSelectTab(MainTab.DISCOVER) }
             DockNavItem(HtmlOutlineIcons.Bell, "消息", currentTab == MainTab.INBOX, hasUnreadInbox) { onSelectTab(MainTab.INBOX) }
+            DockNavItem(HtmlOutlineIcons.Flame, "热门", currentTab == MainTab.DISCOVER, false) { onSelectTab(MainTab.DISCOVER) }
             DockNavItem(HtmlOutlineIcons.User, "我的", currentTab == MainTab.PROFILE, false) { onSelectTab(MainTab.PROFILE) }
         }
     }
@@ -600,6 +656,29 @@ private object HtmlOutlineIcons {
                 verticalLineTo(12f)
                 horizontalLineTo(15f)
                 verticalLineTo(22f)
+            }
+        }.build()
+    }
+
+    val Flame: ImageVector by lazy {
+        ImageVector.Builder("WeilanFlame", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = stroke,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(8.5f, 14.5f)
+                arcTo(2.5f, 2.5f, 0f, false, false, 11f, 12f)
+                curveTo(11f, 10.62f, 10.5f, 10f, 10f, 9f)
+                curveTo(8.928f, 6.857f, 9.776f, 4.946f, 12f, 3f)
+                curveTo(12.5f, 5.5f, 14f, 7.9f, 16f, 9.5f)
+                curveTo(18f, 11.1f, 19f, 13f, 19f, 15f)
+                arcTo(7f, 7f, 0f, true, true, 5f, 15f)
+                curveTo(5f, 13.847f, 5.433f, 12.706f, 6f, 12f)
+                arcTo(2.5f, 2.5f, 0f, false, false, 8.5f, 14.5f)
+                close()
             }
         }.build()
     }

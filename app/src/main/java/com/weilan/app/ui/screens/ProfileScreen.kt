@@ -25,17 +25,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Drafts
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,32 +112,37 @@ fun ProfileScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("个人主页", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("个人主页", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surface2)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text("V${BuildConfig.VERSION_NAME}", color = colors.textTertiary, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+                Box(
                     modifier = Modifier
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(colors.surface2)
-                        .clickable {
-                            val intent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/Yoiiii/weilan-android")
-                            )
-                            context.startActivity(intent)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .clickable { viewModel.openSettingsPage("main") },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Weilan V${BuildConfig.VERSION_NAME}", color = colors.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     Icon(
-                        imageVector = Icons.Rounded.OpenInNew,
-                        contentDescription = "访问源码仓库",
-                        tint = colors.textTertiary,
-                        modifier = Modifier.size(12.dp)
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "设置中心",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -249,7 +266,109 @@ fun ProfileScreen(
                 }
             }
 
-            // Appearance & Reading Customization Card
+            // 4×2 Quick Feature Hub Card (我的常用)
+            item {
+                data class HubEntry(
+                    val label: String,
+                    val color: Color,
+                    val icon: ImageVector,
+                    val badge: String? = null,
+                    val onClick: () -> Unit
+                )
+                val hubItems = listOf(
+                    HubEntry("评论和赞", Color(0xFF0EA5E9), Icons.Rounded.ChatBubbleOutline) { viewModel.openSettingsPage("hub:myActivity") },
+                    HubEntry("收藏", Color(0xFFF59E0B), Icons.Rounded.Bookmark) { viewModel.openSettingsPage("hub:favorites") },
+                    HubEntry("我的关注", Color(0xFF10B981), Icons.Rounded.Group) { viewModel.openProfileSubPage(ProfileSubPage.FOLLOWING) },
+                    HubEntry("超话社区", Color(0xFF8B5CF6), Icons.Rounded.Explore) { viewModel.openSettingsPage("hub:supertopic") },
+                    HubEntry("附近微博", Color(0xFFF43F5E), Icons.Rounded.LocationOn) { viewModel.openSettingsPage("hub:nearby") },
+                    HubEntry("浏览历史", Color(0xFF6366F1), Icons.Rounded.History) { viewModel.openSettingsPage("hub:history") },
+                    HubEntry("扫一扫", Color(0xFF14B8A6), Icons.Rounded.QrCodeScanner) { viewModel.openSettingsPage("hub:scan") },
+                    HubEntry(
+                        label = "草稿箱",
+                        color = Color(0xFFEC4899),
+                        icon = Icons.Rounded.Drafts,
+                        badge = if (state.drafts.isNotEmpty()) "${state.drafts.size}" else null
+                    ) { viewModel.openSettingsPage("hub:drafts") }
+                )
+
+                Surface(
+                    shape = WeilanRadius.CardShape,
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("我的常用", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        hubItems.chunked(4).forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                row.forEach { item ->
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(WeilanRadius.InnerShape)
+                                            .background(colors.surface2)
+                                            .clickable(onClick = item.onClick)
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .clip(CircleShape)
+                                                    .background(item.color.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = item.icon,
+                                                    contentDescription = item.label,
+                                                    tint = item.color,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = item.label,
+                                                color = colors.textPrimary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        if (item.badge != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(top = 5.dp, end = 6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.accent)
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = item.badge,
+                                                    color = colors.accentOn,
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Theme Style + Night Mode Switch + Post Style Shortcut Card
             item {
                 Surface(
                     shape = WeilanRadius.CardShape,
@@ -259,16 +378,15 @@ fun ProfileScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // 1. 8 Curated Accents
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("个性主题色", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("主题风格", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                                 Text(prefs.accent.displayName, color = colors.accentText, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                             }
                             WeilanAccent.entries.chunked(4).forEach { row ->
@@ -329,111 +447,52 @@ fun ProfileScreen(
 
                         HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
 
-                        // 2. Surface Mode
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("外观模式", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(WeilanRadius.InnerShape)
-                                    .background(colors.surface2)
-                                    .padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                SegmentedChoice("● OLED 纯黑", prefs.isDark, Modifier.weight(1f)) { viewModel.setDarkTheme(true) }
-                                SegmentedChoice("○ 瓷白浅色", !prefs.isDark, Modifier.weight(1f)) { viewModel.setDarkTheme(false) }
+                        // Quick Night Mode Switch (OLED Dark / Porcelain Light)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.setDarkTheme(!prefs.isDark) },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("夜间模式（OLED 纯黑）", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("一键切换深色 / 瓷白浅色", color = colors.textTertiary, fontSize = 11.sp)
                             }
-                        }
-
-                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
-
-                        // 3. Feed Layout Style
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("信息流版式", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(WeilanRadius.InnerShape)
-                                    .background(colors.surface2)
-                                    .padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                FeedLayoutStyle.entries.forEach { style ->
-                                    SegmentedChoice(style.label, prefs.layoutStyle == style, Modifier.weight(1f)) {
-                                        viewModel.setLayoutStyle(style)
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
-
-                        // 4. Font Scale & Line Height + Live Preview
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("字号与行高", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                                Text(prefs.fontScale.specLabel, color = colors.textTertiary, fontSize = 11.sp)
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(WeilanRadius.InnerShape)
-                                    .background(colors.surface2)
-                                    .padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                FontScalePreset.entries.forEach { preset ->
-                                    SegmentedChoice(preset.label, prefs.fontScale == preset, Modifier.weight(1f)) {
-                                        viewModel.setFontScale(preset)
-                                    }
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(WeilanRadius.InnerShape)
-                                    .background(colors.surface2)
-                                    .padding(12.dp)
-                            ) {
-                                Text(
-                                    text = "预览：傍晚六点半的滨海公路，云层像被调色盘重新洗过一遍。",
-                                    color = colors.textSecondary,
-                                    fontSize = prefs.fontScale.bodySize,
-                                    lineHeight = prefs.fontScale.bodyLineHeight
+                            Switch(
+                                checked = prefs.isDark,
+                                onCheckedChange = { viewModel.setDarkTheme(it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = colors.accent,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = colors.surface2
                                 )
-                            }
+                            )
                         }
-                    }
-                }
-            }
 
-            // Extra Settings Rows
-            item {
-                Surface(
-                    shape = WeilanRadius.CardShape,
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        PreferenceRow(
-                            "账号管理",
-                            if (state.savedAccounts.isNotEmpty()) "${state.savedAccounts.size} 个已登录账号" else "未登录"
-                        ) { showAccountManager = true }
                         HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
-                        PreferenceRow(
-                            "图片加载策略",
-                            if (state.wifiOriginalImage) "Wi-Fi 自动原图" else "省流标清模式"
-                        ) { viewModel.setWifiOriginalImage(!state.wifiOriginalImage) }
-                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
-                        PreferenceRow(
-                            "信息流去噪过滤",
-                            "${state.blockedKeywords.size} 条屏蔽词"
-                        ) { showKeywordsDialog = true }
+
+                        // Post Style & Typography Shortcut
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.openSettingsPage("appearance") }
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("微博样式与排版", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("字号 / 行距 / 卡片流或极简分割线实时预览", color = colors.textTertiary, fontSize = 11.sp)
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = colors.textTertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

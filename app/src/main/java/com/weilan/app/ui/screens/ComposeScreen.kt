@@ -100,7 +100,7 @@ fun ComposeScreen(
     onClose: () -> Unit
 ) {
     val colors = LocalWeilanColors.current
-    var text by remember { mutableStateOf("") }
+    var text by remember(state.composeDraftText) { mutableStateOf(state.composeDraftText) }
     var selectedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var visibility by remember { mutableStateOf(WeiboVisibility.PUBLIC) }
     var watermarkEnabled by remember { mutableStateOf(true) }
@@ -154,6 +154,21 @@ fun ComposeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Rounded.Close, "取消", tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                }
+
+                if (text.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surface2)
+                            .clickable {
+                                viewModel.saveDraft(text)
+                                onClose()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("存草稿", color = colors.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
 
                 // Account Switcher Pill + Real Dropdown Menu

@@ -1,0 +1,1295 @@
+package com.weilan.app.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.weilan.app.BuildConfig
+import com.weilan.app.data.formatEpochRelativeTime
+import com.weilan.app.ui.WeilanUiState
+import com.weilan.app.ui.WeilanViewModel
+import com.weilan.app.ui.components.GradientAvatar
+import com.weilan.app.ui.components.WeiboPostCard
+import com.weilan.app.ui.theme.FeedLayoutStyle
+import com.weilan.app.ui.theme.LocalWeilanColors
+import com.weilan.app.ui.theme.LocalWeilanPrefs
+import com.weilan.app.ui.theme.WeilanRadius
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsAndHubScreen(
+    page: String,
+    state: WeilanUiState,
+    viewModel: WeilanViewModel
+) {
+    val colors = LocalWeilanColors.current
+    val prefs = LocalWeilanPrefs.current
+    val custom = state.customSettings
+    val context = LocalContext.current
+
+    var showKeywordsDialog by remember { mutableStateOf(false) }
+    var showBlockedUsersDialog by remember { mutableStateOf(false) }
+    var showCustomTailDialog by remember { mutableStateOf(false) }
+    var scanInputText by remember { mutableStateOf("") }
+
+    val pageTitle = when (page) {
+        "main" -> "设置中心"
+        "appearance" -> "外观与微博样式"
+        "reading" -> "阅读与交互"
+        "media" -> "媒体与省流"
+        "privacy" -> "内容净化与隐私"
+        "notify" -> "通知与触感"
+        "general" -> "通用与关于"
+        "hub:myActivity" -> "我的评论和赞"
+        "hub:favorites" -> "我的收藏"
+        "hub:supertopic" -> "超话社区"
+        "hub:nearby" -> "附近的微博"
+        "hub:history" -> "浏览历史"
+        "hub:scan" -> "扫一扫"
+        "hub:drafts" -> "草稿箱"
+        else -> "设置"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+    ) {
+        // Frosted Top Bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.glass)
+                .statusBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(colors.surface2)
+                            .clickable { viewModel.closeSettingsPage() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowBackIosNew,
+                            contentDescription = "返回",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Text(
+                        text = pageTitle,
+                        color = colors.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                when (page) {
+                    "hub:history" -> if (state.browseHistory.isNotEmpty()) {
+                        Text(
+                            text = "清空",
+                            color = colors.accentText,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(WeilanRadius.TagShape)
+                                .clickable { viewModel.clearBrowseHistory() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    "main" -> Unit
+                    else -> if (!page.startsWith("hub:")) {
+                        Text(
+                            text = "完成",
+                            color = colors.accentText,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(WeilanRadius.TagShape)
+                                .clickable { viewModel.closeAllSettings() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.7.dp, color = colors.border)
+        }
+
+        // Page Body
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 42.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when (page) {
+                "main" -> {
+                    item {
+                        SettingsSectionCard(title = "体验与视觉") {
+                            SettingsNavRow(
+                                title = "外观与微博样式",
+                                subtitle = "实时预览 · 字号行距 · 卡片/极简流 · 夜间柔化",
+                                onClick = { viewModel.openSettingsPage("appearance") }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "阅读与交互",
+                                subtitle = "预读加载 · 长按防误触点赞 · 楼中楼排序 · 底栏隐藏",
+                                onClick = { viewModel.openSettingsPage("reading") }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "媒体与省流",
+                                subtitle = "图片画质(${custom.imageQualityMode}) · 自动播放 · 清理缓存",
+                                onClick = { viewModel.openSettingsPage("media") }
+                            )
+                        }
+                    }
+                    item {
+                        SettingsSectionCard(title = "净化与系统") {
+                            SettingsNavRow(
+                                title = "内容净化与隐私",
+                                subtitle = "关键词屏蔽(${state.blockedKeywords.size}) · 黑名单(${state.blockedUsers.size}) · 隐藏热搜",
+                                onClick = { viewModel.openSettingsPage("privacy") }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "通知与触感",
+                                subtitle = "特别关注提醒 · 静音模式 · 触觉振动反馈",
+                                onClick = { viewModel.openSettingsPage("notify") }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "通用与关于",
+                                subtitle = "语言 · 内置浏览器 · 微博尾巴 · V${BuildConfig.VERSION_NAME}",
+                                onClick = { viewModel.openSettingsPage("general") }
+                            )
+                        }
+                    }
+                }
+
+                "appearance" -> {
+                    // Live Interactive Preview Card
+                    item {
+                        val isCard = prefs.layoutStyle == FeedLayoutStyle.CARD
+                        Surface(
+                            shape = if (isCard) WeilanRadius.CardShape else WeilanRadius.MicroShape,
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    GradientAvatar(
+                                        char = "澜",
+                                        startColor = Color(0xFFF59E0B),
+                                        endColor = Color(0xFFF97316),
+                                        size = 38.dp
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "微澜样式实时预览",
+                                            color = if (prefs.nameFollowAccent) colors.accentText else colors.textPrimary,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "刚刚 · 来自 ${custom.customTail}",
+                                            color = colors.textTertiary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "拖动下方滑块或切换开关，字号、行距、头像形状与卡片风格会实时生效并自动本地保存。",
+                                    color = colors.textPrimary,
+                                    fontSize = prefs.effectiveBodySize,
+                                    lineHeight = prefs.effectiveLineHeight,
+                                    modifier = Modifier.padding(start = if (prefs.leftIndentBody) 48.dp else 0.dp)
+                                )
+                                if (prefs.showActionButtons) {
+                                    Spacer(Modifier.height(10.dp))
+                                    HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("↻ 12", color = colors.textTertiary, fontSize = 11.5.sp)
+                                        Text("💬 28", color = colors.textTertiary, fontSize = 11.5.sp)
+                                        Text("♥ 96", color = colors.accent, fontSize = 11.5.sp)
+                                        if (prefs.showBookmarkButton) {
+                                            Text("★", color = colors.textTertiary, fontSize = 11.5.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        SettingsSectionCard(title = "字号与版式") {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("正文字号", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text("${custom.postFontSizeSp.roundToInt()} sp", color = colors.accentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Slider(
+                                    value = custom.postFontSizeSp,
+                                    onValueChange = { v -> viewModel.updateCustomSettings { it.copy(postFontSizeSp = v) } },
+                                    valueRange = 12f..19f,
+                                    colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
+                                )
+                            }
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("正文行距增量", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text("+${custom.postLineHeightExtraSp.roundToInt()}", color = colors.accentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Slider(
+                                    value = custom.postLineHeightExtraSp,
+                                    onValueChange = { v -> viewModel.updateCustomSettings { it.copy(postLineHeightExtraSp = v) } },
+                                    valueRange = 0f..10f,
+                                    colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
+                                )
+                            }
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "卡片风格（关闭切换极简分割线）",
+                                subtitle = "同步作用于首页、热门流与评论区",
+                                checked = prefs.layoutStyle == FeedLayoutStyle.CARD,
+                                onCheckedChange = {
+                                    viewModel.setLayoutStyle(if (it) FeedLayoutStyle.CARD else FeedLayoutStyle.DIVIDER)
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "头像形状",
+                                subtitle = if (custom.avatarShapeSquare) "圆角方形 (8dp)" else "标准圆形",
+                                onClick = {
+                                    viewModel.updateCustomSettings { it.copy(avatarShapeSquare = !it.avatarShapeSquare) }
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "显示底部互动按钮",
+                                subtitle = "微博正文下方显示转发、评论、点赞操作栏",
+                                checked = custom.showActionButtons,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(showActionButtons = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "同时显示收藏按钮",
+                                subtitle = "在互动栏右侧显示快捷收藏图标",
+                                checked = custom.showBookmarkButton,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(showBookmarkButton = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "昵称跟随主题色",
+                                subtitle = "使用当前 Material You 强调色高亮博主昵称",
+                                checked = custom.nameFollowAccent,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(nameFollowAccent = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "正文与头像左侧对齐留白",
+                                subtitle = "正文与媒体区缩进至昵称左缘，提升视觉对齐感",
+                                checked = custom.leftIndentBody,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(leftIndentBody = v) } }
+                            )
+                        }
+                    }
+
+                    item {
+                        SettingsSectionCard(title = "夜间模式") {
+                            SettingsSwitchRow(
+                                title = "夜间模式（OLED 纯黑）",
+                                subtitle = "立即切换纯黑深色 / 瓷白浅色",
+                                checked = prefs.isDark,
+                                onCheckedChange = { viewModel.setDarkTheme(it) }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "跟随系统深色模式",
+                                subtitle = "自动适配 Android 系统夜间设置",
+                                checked = custom.nightFollowSystem,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(nightFollowSystem = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "夜间模式柔化图片亮度",
+                                subtitle = "暗光环境下略微压暗缩略图以减少刺眼",
+                                checked = custom.dimImageInDark,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(dimImageInDark = v) } }
+                            )
+                        }
+                    }
+                }
+
+                "reading" -> {
+                    item {
+                        SettingsSectionCard(title = "信息流与手势") {
+                            SettingsSwitchRow(
+                                title = "预读模式",
+                                subtitle = "滑到底部前提前触发下一页加载，减少等待",
+                                checked = custom.preloadFeed,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(preloadFeed = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "滑动时自动隐藏底栏",
+                                subtitle = "下滑浏览信息流时收起悬浮 Dock，上滑立即回弹",
+                                checked = custom.hideDockOnScroll,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(hideDockOnScroll = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "重复点击首页 Tab 刷新",
+                                subtitle = "关闭则仅回到顶部而不主动刷新时间线",
+                                checked = custom.doubleTapHomeRefresh,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(doubleTapHomeRefresh = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "冷启动自动刷新时间线",
+                                subtitle = "打开应用时自动拉取最新关注微博",
+                                checked = custom.launchAutoRefresh,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(launchAutoRefresh = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "点赞需长按触发",
+                                subtitle = "防止单手滑动时单击误触点赞",
+                                checked = custom.longPressLike,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(longPressLike = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "开启一键快转",
+                                subtitle = "关闭则点击转发直接弹出编辑转发语窗口",
+                                checked = custom.enableFastRepost,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(enableFastRepost = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            val fabOptions = listOf("发微博", "刷新时间线", "回到顶部", "隐藏按钮")
+                            SettingsNavRow(
+                                title = "首页 FAB 快捷功能",
+                                subtitle = custom.fabAction,
+                                onClick = {
+                                    val next = fabOptions[(fabOptions.indexOf(custom.fabAction) + 1) % fabOptions.size]
+                                    viewModel.updateCustomSettings { it.copy(fabAction = next) }
+                                    viewModel.showToast("FAB 功能已切换为：$next")
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "FAB 按钮移至左侧",
+                                subtitle = "方便左手单手握持操作",
+                                checked = custom.fabOnLeft,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(fabOnLeft = v) } }
+                            )
+                        }
+                    }
+                    item {
+                        SettingsSectionCard(title = "评论与看图交互") {
+                            SettingsSwitchRow(
+                                title = "评论楼中楼预览",
+                                subtitle = "在正文评论区直接展示前 2 条楼中楼回复",
+                                checked = custom.showSubCommentsPreview,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(showSubCommentsPreview = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "评论默认按时间排序",
+                                subtitle = "关闭则默认按热度排序",
+                                checked = custom.subCommentByTime,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(subCommentByTime = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "看图器单击/下拉返回",
+                                subtitle = "符合原生相册直觉的看图退出手势",
+                                checked = custom.tapDragImageBack,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(tapDragImageBack = v) } }
+                            )
+                        }
+                    }
+                }
+
+                "media" -> {
+                    item {
+                        SettingsSectionCard(title = "画质与流量") {
+                            val imgOpts = listOf("自动", "Wi-Fi 原图", "始终省流标清", "始终原图")
+                            SettingsNavRow(
+                                title = "微博图片加载质量",
+                                subtitle = custom.imageQualityMode,
+                                onClick = {
+                                    val next = imgOpts[(imgOpts.indexOf(custom.imageQualityMode) + 1) % imgOpts.size]
+                                    viewModel.updateCustomSettings { it.copy(imageQualityMode = next) }
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            val autoOpts = listOf("从不", "仅 Wi-Fi", "始终自动播放")
+                            SettingsNavRow(
+                                title = "自动播放视频与动图",
+                                subtitle = custom.autoPlayVideoMode,
+                                onClick = {
+                                    val next = autoOpts[(autoOpts.indexOf(custom.autoPlayVideoMode) + 1) % autoOpts.size]
+                                    viewModel.updateCustomSettings { it.copy(autoPlayVideoMode = next) }
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            val qOpts = listOf("标清", "高清 720P", "超清 1080P")
+                            SettingsNavRow(
+                                title = "视频默认清晰度",
+                                subtitle = custom.videoQualityMode,
+                                onClick = {
+                                    val next = qOpts[(qOpts.indexOf(custom.videoQualityMode) + 1) % qOpts.size]
+                                    viewModel.updateCustomSettings { it.copy(videoQualityMode = next) }
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "保存图片默认保存原图",
+                                subtitle = "下载无损原始分辨率图片至相册",
+                                checked = custom.saveOriginalImage,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(saveOriginalImage = v) } }
+                            )
+                        }
+                    }
+                    item {
+                        SettingsSectionCard(title = "存储与缓存") {
+                            SettingsNavRow(
+                                title = "图片保存路径",
+                                subtitle = "/Pictures/Weilan",
+                                onClick = { viewModel.showToast("当前保存目录：/Pictures/Weilan") }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "清除图片与本地缓存",
+                                subtitle = "释放 Coil 图片磁盘缓存与本地时间线缓存",
+                                onClick = { viewModel.clearImageCache() }
+                            )
+                        }
+                    }
+                }
+
+                "privacy" -> {
+                    item {
+                        SettingsSectionCard(title = "信息流净化") {
+                            SettingsNavRow(
+                                title = "关键词屏蔽",
+                                subtitle = if (state.blockedKeywords.isEmpty()) "未设置屏蔽词"
+                                else "${state.blockedKeywords.joinToString("、")} (${state.blockedKeywords.size} 条)",
+                                onClick = { showKeywordsDialog = true }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "黑名单管理",
+                                subtitle = if (state.blockedUsers.isEmpty()) "当前黑名单为空"
+                                else "已屏蔽 ${state.blockedUsers.size} 位用户",
+                                onClick = { showBlockedUsersDialog = true }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "隐藏热门搜索榜",
+                                subtitle = "搜索页仅保留搜索框与搜索历史，免受热搜打扰",
+                                checked = custom.hideHotSearchBoard,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(hideHotSearchBoard = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "消息页折叠订阅类私信",
+                                subtitle = "自动归档营销号与订阅类消息",
+                                checked = custom.muteSubscriptionDm,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(muteSubscriptionDm = v) } }
+                            )
+                        }
+                    }
+                    item {
+                        SettingsSectionCard(title = "隐私偏好") {
+                            SettingsSwitchRow(
+                                title = "记录搜索历史",
+                                subtitle = "关闭后搜索关键词不会写入本地历史记录",
+                                checked = custom.recordHotSearchHistory,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(recordHotSearchHistory = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "清空浏览历史",
+                                subtitle = "当前已记录 ${state.browseHistory.size} 条本地浏览足迹",
+                                onClick = { viewModel.clearBrowseHistory() }
+                            )
+                        }
+                    }
+                }
+
+                "notify" -> {
+                    item {
+                        SettingsSectionCard(title = "消息提醒") {
+                            SettingsSwitchRow(
+                                title = "特别关注发博提醒",
+                                subtitle = "优先提示特别关注博主的最新动态",
+                                checked = custom.specialFollowNotify,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(specialFollowNotify = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "系统通知通道管理",
+                                subtitle = "跳转 Android 系统设置调整铃声、横幅与角标",
+                                onClick = {
+                                    runCatching {
+                                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        }
+                                        context.startActivity(intent)
+                                    }.onFailure {
+                                        viewModel.showToast("无法打开系统通知设置")
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    item {
+                        SettingsSectionCard(title = "声音与触觉") {
+                            SettingsSwitchRow(
+                                title = "应用内静音模式",
+                                subtitle = "关闭刷新与交互提示音",
+                                checked = custom.muteAppSounds,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(muteAppSounds = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "轻触觉振动反馈",
+                                subtitle = "发布微博、评论与点赞时提供细腻震感",
+                                checked = custom.hapticFeedback,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(hapticFeedback = v) } }
+                            )
+                        }
+                    }
+                }
+
+                "general" -> {
+                    item {
+                        SettingsSectionCard(title = "常规") {
+                            val langs = listOf("跟随系统", "简体中文", "繁體中文", "English")
+                            SettingsNavRow(
+                                title = "显示语言",
+                                subtitle = custom.language,
+                                onClick = {
+                                    val next = langs[(langs.indexOf(custom.language) + 1) % langs.size]
+                                    viewModel.updateCustomSettings { it.copy(language = next) }
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSwitchRow(
+                                title = "使用内置浏览器",
+                                subtitle = "外链与头条文章优先在微澜内打开",
+                                checked = custom.useInAppBrowser,
+                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(useInAppBrowser = v) } }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "自定义微博尾巴显示",
+                                subtitle = custom.customTail,
+                                onClick = { showCustomTailDialog = true }
+                            )
+                        }
+                    }
+                    item {
+                        SettingsSectionCard(title = "关于微澜") {
+                            SettingsNavRow(
+                                title = "当前版本",
+                                subtitle = "Weilan V${BuildConfig.VERSION_NAME} · Material You 极简客户端",
+                                onClick = { viewModel.showToast("当前已是最新版本 V${BuildConfig.VERSION_NAME}") }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "开源仓库",
+                                subtitle = "github.com/Yoiiii/weilan-android",
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Yoiiii/weilan-android"))
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // --- Feature Hub Pages (我的常用 8 大功能) ---
+                "hub:myActivity" -> {
+                    val itemsList = state.notifications.filter { it.type == "评论" || it.type == "赞" || it.type == "@我" }
+                    if (itemsList.isEmpty()) {
+                        item {
+                            EmptyHubPlaceholder("暂无评论和赞记录", "收到新的评论、赞或 @我 互动后会同步显示在这里")
+                        }
+                    } else {
+                        items(itemsList, key = { "act_${it.id}" }) { n ->
+                            Surface(
+                                shape = WeilanRadius.CardShape,
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    GradientAvatar(
+                                        char = n.avatarChar,
+                                        startColor = n.avatarStart,
+                                        endColor = n.avatarEnd,
+                                        size = 38.dp,
+                                        avatarUrl = n.avatarUrl
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(n.user, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(n.time, color = colors.textTertiary, fontSize = 11.sp)
+                                        }
+                                        Text(n.text, color = colors.textSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "hub:favorites" -> {
+                    if (state.isLoadingFavorites) {
+                        item {
+                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = colors.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                    } else if (state.favoritesPosts.isEmpty()) {
+                        item {
+                            EmptyHubPlaceholder("暂无收藏微博", "点击微博右下角收藏图标，内容将保存在这里")
+                        }
+                    } else {
+                        items(state.favoritesPosts, key = { "fav_${it.id}" }) { post ->
+                            WeiboPostCard(
+                                post = post,
+                                onPostClick = { viewModel.openDetail(post.id) },
+                                onQuoteClick = { post.quote?.let { viewModel.openQuoteDetail(it) } },
+                                onAvatarClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
+                                onImageClick = { idx -> viewModel.openLightbox(post.id, idx) },
+                                onQuoteImageClick = { idx -> viewModel.openLightbox(post.id, idx, isQuoteMedia = true) },
+                                onVideoClick = { viewModel.openVideo(post.id) },
+                                onExpandText = { viewModel.expandLongText(post.id, isQuote = false) },
+                                onExpandQuoteText = { viewModel.expandLongText(post.id, isQuote = true) },
+                                onLikeClick = { viewModel.toggleLike(post.id) },
+                                onRepostClick = { viewModel.repost(post.id) },
+                                onBookmarkClick = { viewModel.toggleBookmark(post.id) },
+                                onMoreClick = { viewModel.openPostMenu(post.id) }
+                            )
+                        }
+                    }
+                }
+
+                "hub:supertopic" -> {
+                    item {
+                        SettingsSectionCard(title = "超话社区") {
+                            SettingsNavRow(
+                                title = "我关注的超话",
+                                subtitle = "查看已关注超话与一键每日签到",
+                                onClick = {
+                                    viewModel.openInAppWeb("https://m.weibo.cn/p/100803_-_page_my_follow_super", "我关注的超话")
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "超话广场",
+                                subtitle = "探索数码、摄影、游戏、体育等热门超话社区",
+                                onClick = {
+                                    viewModel.openInAppWeb("https://m.weibo.cn/p/100803", "超话广场")
+                                }
+                            )
+                        }
+                    }
+                }
+
+                "hub:nearby" -> {
+                    item {
+                        SettingsSectionCard(title = "同城与附近") {
+                            SettingsNavRow(
+                                title = "附近的微博广场",
+                                subtitle = "浏览同城热点与周边新鲜动态",
+                                onClick = {
+                                    viewModel.openInAppWeb("https://m.weibo.cn/p/102803_ctg1_600059_-_ctg1_600059", "附近的微博")
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "同城热门搜索",
+                                subtitle = "快速检索本地热门话题",
+                                onClick = {
+                                    viewModel.closeAllSettings()
+                                    viewModel.openSearchOverlay()
+                                }
+                            )
+                        }
+                    }
+                }
+
+                "hub:history" -> {
+                    if (state.browseHistory.isEmpty()) {
+                        item {
+                            EmptyHubPlaceholder("暂无浏览历史", "打开任意微博详情页后会自动记录本地浏览足迹")
+                        }
+                    } else {
+                        items(state.browseHistory, key = { "hist_${it.postId}_${it.viewedAtEpoch}" }) { item ->
+                            Surface(
+                                shape = WeilanRadius.CardShape,
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.border),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (state.findPostById(item.postId) != null) {
+                                            viewModel.closeAllSettings()
+                                            viewModel.openDetail(item.postId)
+                                        } else {
+                                            viewModel.openInAppWeb("https://m.weibo.cn/detail/${item.rawMid}", "${item.author}的微博")
+                                        }
+                                    }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(item.author, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(formatEpochRelativeTime(item.viewedAtEpoch, "刚刚"), color = colors.textTertiary, fontSize = 11.sp)
+                                    }
+                                    Text(
+                                        text = item.snippet,
+                                        color = colors.textSecondary,
+                                        fontSize = 12.5.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "hub:scan" -> {
+                    item {
+                        Surface(
+                            shape = WeilanRadius.CardShape,
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(88.dp)
+                                        .clip(WeilanRadius.CardShape)
+                                        .background(colors.accentSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.QrCodeScanner,
+                                        contentDescription = "扫一扫",
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(44.dp)
+                                    )
+                                }
+                                Text("链接直达 / 微博码解析", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "粘贴微博主页链接、微博正文链接或 UID，立即在微澜内打开",
+                                    color = colors.textTertiary,
+                                    fontSize = 12.sp
+                                )
+                                BasicTextField(
+                                    value = scanInputText,
+                                    onValueChange = { scanInputText = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.sp),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(WeilanRadius.InnerShape)
+                                        .background(colors.surface2)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    decorationBox = { inner ->
+                                        if (scanInputText.isEmpty()) {
+                                            Text("https://weibo.com/... 或输入博主 UID", color = colors.textTertiary, fontSize = 12.5.sp)
+                                        }
+                                        inner()
+                                    }
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(WeilanRadius.PillShape)
+                                        .background(colors.accent)
+                                        .clickable {
+                                            val raw = scanInputText.trim()
+                                            when {
+                                                raw.isEmpty() -> viewModel.showToast("请先输入或粘贴微博链接 / UID")
+                                                raw.all { it.isDigit() } -> {
+                                                    viewModel.closeAllSettings()
+                                                    viewModel.openUserProfile(raw)
+                                                }
+                                                raw.startsWith("http") -> {
+                                                    viewModel.openInAppWeb(raw, "扫码直达")
+                                                }
+                                                else -> {
+                                                    viewModel.closeAllSettings()
+                                                    viewModel.openSearchOverlay()
+                                                    viewModel.executeSearch(raw)
+                                                }
+                                            }
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("立即识别打开", color = colors.accentOn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "hub:drafts" -> {
+                    if (state.drafts.isEmpty()) {
+                        item {
+                            EmptyHubPlaceholder("草稿箱为空", "在发微博页面点击「存草稿」即可把未写完的内容保存在本地")
+                        }
+                    } else {
+                        items(state.drafts, key = { "draft_${it.id}" }) { draft ->
+                            Surface(
+                                shape = WeilanRadius.CardShape,
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "保存于 ${formatEpochRelativeTime(draft.savedAtEpoch, "刚刚")}",
+                                            color = colors.textTertiary,
+                                            fontSize = 11.sp
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Text(
+                                                text = "继续编辑",
+                                                color = colors.accentText,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.clickable { viewModel.resumeDraft(draft) }
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                contentDescription = "删除草稿",
+                                                tint = colors.textTertiary,
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clickable { viewModel.deleteDraft(draft.id) }
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = draft.text,
+                                        color = colors.textPrimary,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Blocked Keywords Manager Dialog
+    if (showKeywordsDialog) {
+        var input by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showKeywordsDialog = false },
+            containerColor = colors.surface,
+            title = { Text("关键词屏蔽管理", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.sp),
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(WeilanRadius.InnerShape)
+                                .background(colors.surface2)
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            decorationBox = { inner ->
+                                if (input.isEmpty()) Text("输入屏蔽词…", color = colors.textTertiary, fontSize = 12.5.sp)
+                                inner()
+                            }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(WeilanRadius.InnerShape)
+                                .background(colors.accent)
+                                .clickable {
+                                    if (input.isNotBlank()) {
+                                        viewModel.addBlockedKeyword(input)
+                                        input = ""
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text("添加", color = colors.accentOn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.blockedKeywords.forEach { kw ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(WeilanRadius.TagShape)
+                                    .background(colors.surface2)
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(kw, color = colors.textPrimary, fontSize = 12.sp)
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "删除",
+                                    tint = colors.textTertiary,
+                                    modifier = Modifier.size(13.dp).clickable { viewModel.removeBlockedKeyword(kw) }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showKeywordsDialog = false }) {
+                    Text("完成", color = colors.accentText)
+                }
+            }
+        )
+    }
+
+    // Blocked Users Manager Dialog
+    if (showBlockedUsersDialog) {
+        var input by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showBlockedUsersDialog = false },
+            containerColor = colors.surface,
+            title = { Text("黑名单管理", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.sp),
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(WeilanRadius.InnerShape)
+                                .background(colors.surface2)
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            decorationBox = { inner ->
+                                if (input.isEmpty()) Text("输入博主昵称拉黑…", color = colors.textTertiary, fontSize = 12.5.sp)
+                                inner()
+                            }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(WeilanRadius.InnerShape)
+                                .background(colors.accent)
+                                .clickable {
+                                    if (input.isNotBlank()) {
+                                        viewModel.addBlockedUser(input)
+                                        input = ""
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text("拉黑", color = colors.accentOn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (state.blockedUsers.isEmpty()) {
+                        Text("当前没有被拉黑的用户", color = colors.textTertiary, fontSize = 12.sp)
+                    } else {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            state.blockedUsers.forEach { user ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(WeilanRadius.TagShape)
+                                        .background(colors.surface2)
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(user, color = colors.textPrimary, fontSize = 12.sp)
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "移除",
+                                        tint = colors.textTertiary,
+                                        modifier = Modifier.size(13.dp).clickable { viewModel.removeBlockedUser(user) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBlockedUsersDialog = false }) {
+                    Text("完成", color = colors.accentText)
+                }
+            }
+        )
+    }
+
+    // Custom Tail Dialog
+    if (showCustomTailDialog) {
+        var tailInput by remember { mutableStateOf(custom.customTail) }
+        AlertDialog(
+            onDismissRequest = { showCustomTailDialog = false },
+            containerColor = colors.surface,
+            title = { Text("自定义微博尾巴", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                BasicTextField(
+                    value = tailInput,
+                    onValueChange = { tailInput = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = colors.textPrimary, fontSize = 13.5.sp),
+                    cursorBrush = SolidColor(colors.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(WeilanRadius.InnerShape)
+                        .background(colors.surface2)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.updateCustomSettings { it.copy(customTail = tailInput.trim().ifBlank { "Weilan Android" }) }
+                    showCustomTailDialog = false
+                }) {
+                    Text("保存", color = colors.accentText)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomTailDialog = false }) {
+                    Text("取消", color = colors.textTertiary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            color = colors.accentText,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Surface(
+            shape = WeilanRadius.CardShape,
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column { content() }
+        }
+    }
+}
+
+@Composable
+private fun SettingsNavRow(
+    title: String,
+    subtitle: String? = null,
+    onClick: () -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, color = colors.textTertiary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = colors.textTertiary,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(title, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, color = colors.textTertiary, fontSize = 11.sp, lineHeight = 15.sp)
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.accent,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = colors.surface2
+            )
+        )
+    }
+}
+
+@Composable
+private fun EmptyHubPlaceholder(title: String, desc: String) {
+    val colors = LocalWeilanColors.current
+    Surface(
+        shape = WeilanRadius.CardShape,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 36.dp, horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(title, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(desc, color = colors.textTertiary, fontSize = 12.sp)
+        }
+    }
+}

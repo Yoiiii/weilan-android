@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -119,74 +120,95 @@ fun HomeScreen(
                     }
                 }
 
-                // Minimal 3-bar Circular Filter Icon Button (v1 style)
-                Box {
+                // Top-Right Actions: Filter + Global Search
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(if (isFiltered) colors.accentSoft else colors.surface2)
+                                .clickable { filterMenuExpanded = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FilterList,
+                                contentDescription = "信息流筛选",
+                                tint = if (isFiltered) colors.accent else colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            if (isFiltered) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent)
+                                )
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = filterMenuExpanded,
+                            onDismissRequest = { filterMenuExpanded = false },
+                            containerColor = colors.surface,
+                            shape = WeilanRadius.SheetShape
+                        ) {
+                            FeedFilter.entries.forEach { filter ->
+                                val active = state.feedFilter == filter
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = filter.label,
+                                                color = if (active) colors.accentText else colors.textPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = filter.desc,
+                                                color = colors.textTertiary,
+                                                fontSize = 10.5.sp
+                                            )
+                                        }
+                                    },
+                                    trailingIcon = if (active) {
+                                        {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = colors.accent,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        viewModel.selectFeedFilter(filter)
+                                        filterMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(if (isFiltered) colors.accentSoft else colors.surface2)
-                            .clickable { filterMenuExpanded = true },
+                            .background(colors.surface2)
+                            .clickable { viewModel.openSearchOverlay() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.FilterList,
-                            contentDescription = "信息流筛选",
-                            tint = if (isFiltered) colors.accent else colors.textSecondary,
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "搜索与热搜榜",
+                            tint = colors.textPrimary,
                             modifier = Modifier.size(18.dp)
                         )
-                        if (isFiltered) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accent)
-                            )
-                        }
-                    }
-
-                    DropdownMenu(
-                        expanded = filterMenuExpanded,
-                        onDismissRequest = { filterMenuExpanded = false },
-                        containerColor = colors.surface,
-                        shape = WeilanRadius.SheetShape
-                    ) {
-                        FeedFilter.entries.forEach { filter ->
-                            val active = state.feedFilter == filter
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(
-                                            text = filter.label,
-                                            color = if (active) colors.accentText else colors.textPrimary,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = filter.desc,
-                                            color = colors.textTertiary,
-                                            fontSize = 10.5.sp
-                                        )
-                                    }
-                                },
-                                trailingIcon = if (active) {
-                                    {
-                                        Icon(
-                                            Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = colors.accent,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else null,
-                                onClick = {
-                                    viewModel.selectFeedFilter(filter)
-                                    filterMenuExpanded = false
-                                }
-                            )
-                        }
                     }
                 }
             }
@@ -237,13 +259,15 @@ fun HomeScreen(
             state.nextMaxId,
             state.isLoadingMore,
             state.isRefreshingFeed,
-            state.loadMoreFailed
+            state.loadMoreFailed,
+            state.customSettings.preloadFeed
         ) {
             snapshotFlow {
                 val info = listState.layoutInfo
                 val total = info.totalItemsCount
                 val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                total > 0 && lastVisible >= total - 5
+                val threshold = if (state.customSettings.preloadFeed) 5 else 2
+                total > 0 && lastVisible >= total - threshold
             }
                 .distinctUntilChanged()
                 .collect { nearBottom ->
@@ -256,6 +280,25 @@ fun HomeScreen(
                     ) {
                         viewModel.loadMoreTimeline()
                     }
+                }
+        }
+
+        // Scroll-aware Dock auto-hide
+        LaunchedEffect(listState, state.customSettings.hideDockOnScroll) {
+            if (!state.customSettings.hideDockOnScroll) {
+                viewModel.setDockHiddenByScroll(false)
+                return@LaunchedEffect
+            }
+            var prevIndex = 0
+            var prevOffset = 0
+            snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+                .collect { (idx, off) ->
+                    val scrollingDown = idx > prevIndex || (idx == prevIndex && off > prevOffset + 24)
+                    val scrollingUp = idx < prevIndex || (idx == prevIndex && off < prevOffset - 24)
+                    if (scrollingDown && idx >= 1) viewModel.setDockHiddenByScroll(true)
+                    else if (scrollingUp || idx == 0) viewModel.setDockHiddenByScroll(false)
+                    prevIndex = idx
+                    prevOffset = off
                 }
         }
 
@@ -330,9 +373,14 @@ fun HomeScreen(
                             onQuoteImageClick = { idx -> viewModel.openLightbox(post.id, idx, isQuoteMedia = true) },
                             onVideoClick = { viewModel.openVideo(post.id) },
                             onLikeClick = { viewModel.toggleLike(post.id) },
-                            onRepostClick = { viewModel.repost(post.id) },
+                            onRepostClick = {
+                                if (state.customSettings.enableFastRepost) viewModel.submitRepost(post.id, "")
+                                else viewModel.repost(post.id)
+                            },
                             onBookmarkClick = { viewModel.toggleBookmark(post.id) },
-                            onMoreClick = { viewModel.openPostMenu(post.id) }
+                            onMoreClick = { viewModel.openPostMenu(post.id) },
+                            requireLongPressLike = state.customSettings.longPressLike,
+                            onLongPressHint = { viewModel.showToast("已开启防误触：请长按点赞") }
                         )
                     }
                 }

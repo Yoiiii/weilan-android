@@ -200,11 +200,22 @@ data class WeilanColors(
 
 @Immutable
 data class WeilanPrefs(
-    val isDark: Boolean = true,
+    val isDark: Boolean = false,
     val accent: WeilanAccent = WeilanAccent.CORAL,
     val layoutStyle: FeedLayoutStyle = FeedLayoutStyle.CARD,
-    val fontScale: FontScalePreset = FontScalePreset.STANDARD
-)
+    val fontScale: FontScalePreset = FontScalePreset.STANDARD,
+    val postFontSizeSp: Float = 14.5f,
+    val postLineHeightExtraSp: Float = 4f,
+    val avatarShapeSquare: Boolean = false,
+    val showActionButtons: Boolean = true,
+    val showBookmarkButton: Boolean = true,
+    val nameFollowAccent: Boolean = false,
+    val leftIndentBody: Boolean = false,
+    val dimImageInDark: Boolean = false
+) {
+    val effectiveBodySize: TextUnit get() = postFontSizeSp.sp
+    val effectiveLineHeight: TextUnit get() = (postFontSizeSp + postLineHeightExtraSp + 4.5f).sp
+}
 
 val LocalWeilanColors = staticCompositionLocalOf {
     WeilanColors(

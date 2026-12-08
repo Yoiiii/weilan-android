@@ -6,14 +6,18 @@ import android.webkit.CookieManager
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil.imageLoader
+import com.weilan.app.data.BrowseHistoryItem
 import com.weilan.app.data.ChatMessage
 import com.weilan.app.data.ChatThread
+import com.weilan.app.data.CustomAppSettings
 import com.weilan.app.data.FeedCacheRepository
 import com.weilan.app.data.HotBoardTab
 import com.weilan.app.data.HotSearchItem
 import com.weilan.app.data.ImageSaver
 import com.weilan.app.data.InboxNotification
 import com.weilan.app.data.PostComment
+import com.weilan.app.data.PostDraft
 import com.weilan.app.data.PostLikeItem
 import com.weilan.app.data.PostRepostItem
 import com.weilan.app.data.PreferencesRepository
@@ -35,7 +39,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class MainTab { HOME, DISCOVER, INBOX, PROFILE }
+enum class MainTab { HOME, INBOX, DISCOVER, PROFILE }
 enum class FeedSegment(val label: String) { FOLLOWING("关注"), LISTS("分组"), CURATED("精选") }
 enum class FeedFilter(val label: String, val desc: String) {
     ALL("全部微博", "按时间线最新"),
@@ -62,14 +66,29 @@ data class InAppWebState(val url: String, val title: String)
 
 data class WeilanUiState(
     val prefs: WeilanPrefs = WeilanPrefs(),
+    val customSettings: CustomAppSettings = CustomAppSettings(),
     val wifiOriginalImage: Boolean = true,
     val blockedKeywords: Set<String> = setOf("广告", "推广", "抽奖"),
+    val blockedUsers: Set<String> = emptySet(),
+    val browseHistory: List<BrowseHistoryItem> = emptyList(),
+    val drafts: List<PostDraft> = emptyList(),
     val session: StoredSession = StoredSession(),
     val savedAccounts: List<StoredSession> = emptyList(),
     val currentTab: MainTab = MainTab.HOME,
     val homeScrollToTopSignal: Int = 0,
     val feedSegment: FeedSegment = FeedSegment.FOLLOWING,
     val feedFilter: FeedFilter = FeedFilter.ALL,
+    val activeHotChannel: String = "推荐",
+    val hotFeedPosts: List<WeiboPost> = emptyList(),
+    val hotFeedPage: Int = 1,
+    val isRefreshingHotFeed: Boolean = false,
+    val isLoadingMoreHotFeed: Boolean = false,
+    val searchOverlayOpen: Boolean = false,
+    val activeSettingsPage: String? = null,
+    val favoritesPosts: List<WeiboPost> = emptyList(),
+    val isLoadingFavorites: Boolean = false,
+    val composeDraftText: String = "",
+    val dockHiddenByScroll: Boolean = false,
     val hotBoardTabs: List<HotBoardTab> = DEFAULT_WEIBO_HOT_TABS,
     val activeHotBoard: HotBoardTab = DEFAULT_WEIBO_HOT_TABS.first(),
     val searchQuery: String = "",
@@ -126,23 +145,36 @@ data class WeilanUiState(
 
     fun findPostById(id: Long): WeiboPost? {
         return posts.find { it.id == id }
+            ?: hotFeedPosts.find { it.id == id }
+            ?: favoritesPosts.find { it.id == id }
             ?: transientDetailPost?.takeIf { it.id == id }
             ?: searchResults?.find { it.id == id }
             ?: myPosts.find { it.id == id }
             ?: activeUserPosts.find { it.id == id }
     }
 
-    val filteredPosts: List<WeiboPost>
-        get() {
-            var list = posts
-            if (blockedKeywords.isNotEmpty()) {
-                list = list.filter { post ->
-                    blockedKeywords.none { kw ->
-                        kw.isNotBlank() && (post.text.contains(kw, ignoreCase = true) ||
-                            post.author.contains(kw, ignoreCase = true))
-                    }
+    private fun applyContentFilters(source: List<WeiboPost>): List<WeiboPost> {
+        var list = source
+        if (blockedKeywords.isNotEmpty()) {
+            list = list.filter { post ->
+                blockedKeywords.none { kw ->
+                    kw.isNotBlank() && (post.text.contains(kw, ignoreCase = true) ||
+                        post.author.contains(kw, ignoreCase = true))
                 }
             }
+        }
+        if (blockedUsers.isNotEmpty()) {
+            list = list.filter { post -> post.author !in blockedUsers }
+        }
+        return list
+    }
+
+    val filteredHotPosts: List<WeiboPost>
+        get() = applyContentFilters(hotFeedPosts)
+
+    val filteredPosts: List<WeiboPost>
+        get() {
+            var list = applyContentFilters(posts)
             list = when (feedSegment) {
                 FeedSegment.FOLLOWING -> list
                 FeedSegment.LISTS -> list.take((list.size / 2).coerceAtLeast(1))
@@ -171,25 +203,37 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             val stored = prefsRepo.settingsFlow.first()
             persistedSeenPostIds = stored.lastSeenPostIds
             _uiState.update {
+                val initialChannels = stored.custom.hotChannels.ifEmpty { com.weilan.app.data.DEFAULT_HOT_CHANNELS }
                 it.copy(
                     prefs = stored.prefs,
+                    customSettings = stored.custom.copy(hotChannels = initialChannels),
+                    activeHotChannel = initialChannels.first(),
                     wifiOriginalImage = stored.wifiOriginalImage,
                     blockedKeywords = stored.blockedKeywords,
+                    blockedUsers = stored.blockedUsers,
                     searchHistory = stored.searchHistory,
+                    browseHistory = stored.browseHistory,
+                    drafts = stored.drafts,
+                    commentSort = if (stored.custom.subCommentByTime) CommentSort.TIME else CommentSort.HOT,
                     session = stored.session,
                     savedAccounts = stored.savedAccounts
                 )
             }
             refreshHotSearch(silent = true)
+            refreshHotFeed(silent = true)
             if (stored.session.isLoggedIn) {
+                var loadedCache = false
                 feedCacheRepo.load()?.let { cached ->
+                    loadedCache = cached.posts.isNotEmpty()
                     _uiState.update {
                         if (it.posts.isEmpty()) {
                             it.copy(posts = cached.posts, nextMaxId = cached.nextMaxId)
                         } else it
                     }
                 }
-                refreshTimeline(isColdStart = true)
+                if (stored.custom.launchAutoRefresh || !loadedCache) {
+                    refreshTimeline(isColdStart = true)
+                }
                 refreshInbox(silent = true)
                 api.fetchSessionProfile(stored.session.cookie).onSuccess { refreshed ->
                     prefsRepo.saveSession(refreshed)
@@ -204,19 +248,26 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         val current = _uiState.value
         if (tab == MainTab.HOME && current.currentTab == MainTab.HOME && current.activeDetailPostId == null) {
             _uiState.update { it.copy(homeScrollToTopSignal = it.homeScrollToTopSignal + 1) }
-            refreshTimeline()
+            if (current.customSettings.doubleTapHomeRefresh) {
+                refreshTimeline()
+            }
             return
         }
         _uiState.update {
             it.copy(
                 currentTab = tab,
+                dockHiddenByScroll = false,
                 activeDetailPostId = null,
                 activeChatId = null,
-                activeProfileSubPage = null
+                activeProfileSubPage = null,
+                searchOverlayOpen = false
             )
         }
         if (tab == MainTab.INBOX && current.isLoggedIn && current.notifications.isEmpty() && current.chats.isEmpty()) {
             refreshInbox(silent = true)
+        }
+        if (tab == MainTab.DISCOVER && current.hotFeedPosts.isEmpty() && !current.isRefreshingHotFeed) {
+            refreshHotFeed(silent = false)
         }
     }
 
@@ -633,7 +684,12 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(searchResults = null) }
             return
         }
-        val updatedHistory = (listOf(q) + _uiState.value.searchHistory.filterNot { it == q }).take(15)
+        val shouldRecordHistory = _uiState.value.customSettings.recordHotSearchHistory
+        val updatedHistory = if (shouldRecordHistory) {
+            (listOf(q) + _uiState.value.searchHistory.filterNot { it == q }).take(15)
+        } else {
+            _uiState.value.searchHistory
+        }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -642,7 +698,9 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     isSearching = true
                 )
             }
-            launch { prefsRepo.saveSearchHistory(updatedHistory) }
+            if (shouldRecordHistory) {
+                launch { prefsRepo.saveSearchHistory(updatedHistory) }
+            }
             val res = api.searchStatuses(_uiState.value.session.cookie, q)
             res.onSuccess { list ->
                 _uiState.update { it.copy(searchResults = list, isSearching = false) }
@@ -669,6 +727,8 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { s ->
             s.copy(
                 posts = s.posts.map { if (it.id == postId) transform(it) else it },
+                hotFeedPosts = s.hotFeedPosts.map { if (it.id == postId) transform(it) else it },
+                favoritesPosts = s.favoritesPosts.map { if (it.id == postId) transform(it) else it },
                 transientDetailPost = s.transientDetailPost?.let { if (it.id == postId) transform(it) else it },
                 searchResults = s.searchResults?.map { if (it.id == postId) transform(it) else it },
                 myPosts = s.myPosts.map { if (it.id == postId) transform(it) else it },
@@ -815,6 +875,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val post = state.findPostById(postId)
         if (post != null) {
+            recordBrowseHistory(post)
             if (post.isLongText && !post.isExpanded) {
                 expandLongText(postId, isQuote = false)
             }
@@ -1417,6 +1478,238 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             }.onFailure { err ->
                 _uiState.update { it.copy(isPublishing = false, toastMessage = err.message ?: "发布失败") }
             }
+        }
+    }
+
+    // --- Hot Algorithmic Feed, Global Search Overlay, Custom Settings, History & Drafts ---
+    fun selectHotChannel(channel: String) {
+        if (_uiState.value.activeHotChannel == channel && _uiState.value.hotFeedPosts.isNotEmpty()) return
+        _uiState.update { it.copy(activeHotChannel = channel, hotFeedPosts = emptyList(), hotFeedPage = 1) }
+        refreshHotFeed(silent = false)
+    }
+
+    fun refreshHotFeed(silent: Boolean = false) {
+        val state = _uiState.value
+        viewModelScope.launch {
+            if (!silent) _uiState.update { it.copy(isRefreshingHotFeed = true) }
+            val res = api.fetchHotChannelFeed(
+                channel = state.activeHotChannel,
+                cookie = state.session.cookie,
+                xsrf = state.session.xsrfToken,
+                page = 1
+            )
+            res.onSuccess { list ->
+                _uiState.update {
+                    it.copy(
+                        hotFeedPosts = list,
+                        hotFeedPage = 1,
+                        isRefreshingHotFeed = false
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isRefreshingHotFeed = false,
+                        toastMessage = if (silent) it.toastMessage else (err.message ?: "热门内容加载失败")
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadMoreHotFeed() {
+        val state = _uiState.value
+        if (state.isLoadingMoreHotFeed || state.isRefreshingHotFeed) return
+        val nextPage = state.hotFeedPage + 1
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreHotFeed = true) }
+            val res = api.fetchHotChannelFeed(
+                channel = state.activeHotChannel,
+                cookie = state.session.cookie,
+                xsrf = state.session.xsrfToken,
+                page = nextPage
+            )
+            res.onSuccess { more ->
+                _uiState.update { s ->
+                    val existingIds = s.hotFeedPosts.map { it.id }.toHashSet()
+                    val fresh = more.filterNot { it.id in existingIds }
+                    s.copy(
+                        hotFeedPosts = s.hotFeedPosts + fresh,
+                        hotFeedPage = nextPage,
+                        isLoadingMoreHotFeed = false
+                    )
+                }
+            }.onFailure {
+                _uiState.update { it.copy(isLoadingMoreHotFeed = false) }
+            }
+        }
+    }
+
+    fun updateHotChannels(channels: List<String>) {
+        val sanitized = channels.distinct().ifEmpty { listOf("推荐") }
+        updateCustomSettings { it.copy(hotChannels = sanitized) }
+        if (_uiState.value.activeHotChannel !in sanitized) {
+            selectHotChannel(sanitized.first())
+        }
+    }
+
+    fun openSearchOverlay() {
+        _uiState.update { it.copy(searchOverlayOpen = true) }
+        if (_uiState.value.hotList.isEmpty()) refreshHotSearch(silent = true)
+    }
+
+    fun closeSearchOverlay() {
+        _uiState.update { it.copy(searchOverlayOpen = false, searchResults = null, searchQuery = "", isSearching = false) }
+    }
+
+    fun openSettingsPage(page: String) {
+        _uiState.update { it.copy(activeSettingsPage = page) }
+        if (page == "hub:favorites") loadFavorites()
+    }
+
+    fun closeSettingsPage() {
+        val current = _uiState.value.activeSettingsPage
+        if (current != null && current != "main" && !current.startsWith("hub:")) {
+            _uiState.update { it.copy(activeSettingsPage = "main") }
+        } else {
+            _uiState.update { it.copy(activeSettingsPage = null) }
+        }
+    }
+
+    fun closeAllSettings() {
+        _uiState.update { it.copy(activeSettingsPage = null) }
+    }
+
+    fun updateCustomSettings(transform: (CustomAppSettings) -> CustomAppSettings) {
+        val updated = transform(_uiState.value.customSettings)
+        val syncedPreferOriginal = when (updated.imageQualityMode) {
+            "始终省流标清" -> false
+            else -> true
+        }
+        _uiState.update { s ->
+            s.copy(
+                customSettings = updated,
+                wifiOriginalImage = syncedPreferOriginal,
+                commentSort = if (updated.subCommentByTime) CommentSort.TIME else CommentSort.HOT,
+                prefs = s.prefs.copy(
+                    postFontSizeSp = updated.postFontSizeSp,
+                    postLineHeightExtraSp = updated.postLineHeightExtraSp,
+                    avatarShapeSquare = updated.avatarShapeSquare,
+                    showActionButtons = updated.showActionButtons,
+                    showBookmarkButton = updated.showBookmarkButton,
+                    nameFollowAccent = updated.nameFollowAccent,
+                    leftIndentBody = updated.leftIndentBody,
+                    dimImageInDark = updated.dimImageInDark
+                )
+            )
+        }
+        viewModelScope.launch {
+            prefsRepo.saveCustomSettings(updated)
+            prefsRepo.setWifiOriginalImage(syncedPreferOriginal)
+        }
+    }
+
+    fun loadFavorites() {
+        val state = _uiState.value
+        if (!state.isLoggedIn) {
+            showToast("请先登录微博账号查看收藏")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingFavorites = true) }
+            api.fetchFavorites(state.session.cookie, state.session.xsrfToken)
+                .onSuccess { list ->
+                    _uiState.update { it.copy(favoritesPosts = list, isLoadingFavorites = false) }
+                }
+                .onFailure {
+                    val localBookmarked = (state.posts + state.hotFeedPosts).filter { it.bookmarked }.distinctBy { it.id }
+                    _uiState.update { it.copy(favoritesPosts = localBookmarked, isLoadingFavorites = false) }
+                }
+        }
+    }
+
+    fun addBlockedUser(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val updated = _uiState.value.blockedUsers + trimmed
+        _uiState.update { it.copy(blockedUsers = updated, toastMessage = "已将「$trimmed」加入黑名单") }
+        viewModelScope.launch { prefsRepo.updateBlockedUsers(updated) }
+    }
+
+    fun removeBlockedUser(name: String) {
+        val updated = _uiState.value.blockedUsers - name
+        _uiState.update { it.copy(blockedUsers = updated, toastMessage = "已移出黑名单") }
+        viewModelScope.launch { prefsRepo.updateBlockedUsers(updated) }
+    }
+
+    fun recordBrowseHistory(post: WeiboPost) {
+        val item = BrowseHistoryItem(
+            postId = post.id,
+            rawMid = post.rawMid,
+            author = post.author,
+            authorUid = post.authorUid,
+            snippet = post.text.replace("\n", " ").take(64).ifBlank { "查看了一条微博" },
+            viewedAtEpoch = System.currentTimeMillis()
+        )
+        val updated = (listOf(item) + _uiState.value.browseHistory.filterNot { it.postId == post.id }).take(80)
+        _uiState.update { it.copy(browseHistory = updated) }
+        viewModelScope.launch { prefsRepo.saveBrowseHistory(updated) }
+    }
+
+    fun clearBrowseHistory() {
+        _uiState.update { it.copy(browseHistory = emptyList(), toastMessage = "已清空浏览历史") }
+        viewModelScope.launch { prefsRepo.saveBrowseHistory(emptyList()) }
+    }
+
+    fun saveDraft(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val draft = PostDraft(id = System.currentTimeMillis(), text = trimmed, savedAtEpoch = System.currentTimeMillis())
+        val updated = (listOf(draft) + _uiState.value.drafts).take(30)
+        _uiState.update { it.copy(drafts = updated, composeDraftText = "", toastMessage = "已保存到草稿箱") }
+        viewModelScope.launch { prefsRepo.saveDrafts(updated) }
+    }
+
+    fun deleteDraft(id: Long) {
+        val updated = _uiState.value.drafts.filterNot { it.id == id }
+        _uiState.update { it.copy(drafts = updated, toastMessage = "已删除草稿") }
+        viewModelScope.launch { prefsRepo.saveDrafts(updated) }
+    }
+
+    fun resumeDraft(draft: PostDraft) {
+        val updated = _uiState.value.drafts.filterNot { it.id == draft.id }
+        _uiState.update {
+            it.copy(
+                drafts = updated,
+                composeDraftText = draft.text,
+                activeSettingsPage = null,
+                composeOpen = true
+            )
+        }
+        viewModelScope.launch { prefsRepo.saveDrafts(updated) }
+    }
+
+    fun clearComposeDraftText() = _uiState.update { it.copy(composeDraftText = "") }
+
+    fun clearImageCache() {
+        viewModelScope.launch {
+            runCatching {
+                val loader = getApplication<Application>().imageLoader
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
+                feedCacheRepo.clear()
+            }
+            showToast("已清理图片与本地缓存")
+        }
+    }
+
+    fun setDockHiddenByScroll(hidden: Boolean) {
+        if (!_uiState.value.customSettings.hideDockOnScroll) {
+            if (_uiState.value.dockHiddenByScroll) _uiState.update { it.copy(dockHiddenByScroll = false) }
+            return
+        }
+        if (_uiState.value.dockHiddenByScroll != hidden) {
+            _uiState.update { it.copy(dockHiddenByScroll = hidden) }
         }
     }
 

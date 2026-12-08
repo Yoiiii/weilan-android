@@ -255,6 +255,106 @@ class WeiboApiClient {
 
     private data class QuadEntry(val word: String, val num: Long, val label: String, val cat: String)
 
+    /** Fetch real Weibo Hot / Algorithmic Channel Feed (推荐 / 视频 / 数码 / 体育 / 萌宠 / 财经 等) */
+    suspend fun fetchHotChannelFeed(
+        channel: String,
+        cookie: String = "",
+        xsrf: String = "",
+        page: Int = 1
+    ): Result<List<WeiboPost>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val containerId = when (channel) {
+                "推荐" -> "102803"
+                "视频" -> "102803_ctg1_4288_-_ctg1_4288"
+                "数码" -> "102803_ctg1_5088_-_ctg1_5088"
+                "体育" -> "102803_ctg1_1388_-_ctg1_1388"
+                "萌宠" -> "102803_ctg1_2788_-_ctg1_2788"
+                "财经" -> "102803_ctg1_4788_-_ctg1_4788"
+                "影视" -> "102803_ctg1_3288_-_ctg1_3288"
+                "游戏" -> "102803_ctg1_4888_-_ctg1_4888"
+                "美食" -> "102803_ctg1_2688_-_ctg1_2688"
+                "汽车" -> "102803_ctg1_5188_-_ctg1_5188"
+                else -> "102803"
+            }
+            val url = "https://m.weibo.cn/api/container/getIndex?containerid=${URLEncoder.encode(containerId, "UTF-8")}&openApp=0&page=$page"
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build())
+            val cards = root?.obj("data")?.arr("cards").orEmpty()
+            val posts = mutableListOf<WeiboPost>()
+            for (cardEl in cards) {
+                val card = cardEl.asObj() ?: continue
+                val mblog = card.obj("mblog")
+                if (mblog != null) {
+                    parseStatusToPost(mblog)?.let { posts += it }
+                    continue
+                }
+                val group = card.arr("card_group").orEmpty()
+                for (sub in group) {
+                    val subMblog = sub.asObj()?.obj("mblog") ?: continue
+                    parseStatusToPost(subMblog)?.let { posts += it }
+                }
+            }
+            if (posts.isNotEmpty()) return@runCatching posts.distinctBy { it.id }
+
+            // Fallback: search by channel keyword so the feed is never empty
+            val fallbackKeyword = if (channel == "推荐") "热门" else channel
+            val searchUrl = "https://m.weibo.cn/api/container/getIndex?containerid=${
+                URLEncoder.encode("100103type=1&q=$fallbackKeyword", "UTF-8")
+            }&page_type=searchall&page=$page"
+            val sRoot = executeJson(buildRequest(searchUrl, cookie, xsrf).get().build())
+                ?: error("获取「$channel」热门微博失败")
+            val sCards = sRoot.obj("data")?.arr("cards").orEmpty()
+            val sPosts = mutableListOf<WeiboPost>()
+            for (c in sCards) {
+                val obj = c.asObj() ?: continue
+                obj.obj("mblog")?.let { m -> parseStatusToPost(m)?.let { sPosts += it } }
+                obj.arr("card_group").orEmpty().forEach { sub ->
+                    sub.asObj()?.obj("mblog")?.let { m -> parseStatusToPost(m)?.let { sPosts += it } }
+                }
+            }
+            sPosts.distinctBy { it.id }
+        }
+    }
+
+    /** Fetch user's real Favorites (我的收藏) */
+    suspend fun fetchFavorites(
+        cookie: String,
+        xsrf: String,
+        page: Int = 1
+    ): Result<List<WeiboPost>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val ajaxReq = Request.Builder()
+                .url("https://weibo.com/ajax/favorites/all_fav?page=$page")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+                .header("Referer", "https://weibo.com/")
+                .header("Accept", "application/json, text/plain, */*")
+                .apply { if (cookie.isNotBlank()) header("Cookie", cookie) }
+                .get()
+                .build()
+            val root = executeJson(ajaxReq)
+            val dataList = root?.arr("data").orEmpty()
+            val parsed = dataList.mapNotNull { el ->
+                val obj = el.asObj() ?: return@mapNotNull null
+                val status = obj.obj("status") ?: obj
+                if (status.str("id").isNullOrBlank() && status.long("id") == null) null
+                else parseStatusToPost(status)?.copy(bookmarked = true)
+            }
+            if (parsed.isNotEmpty()) return@runCatching parsed
+
+            // Fallback to m.weibo.cn container
+            val mRoot = executeJson(buildRequest("https://m.weibo.cn/api/container/getIndex?containerid=230259&page=$page", cookie, xsrf).get().build())
+            val cards = mRoot?.obj("data")?.arr("cards").orEmpty()
+            val posts = mutableListOf<WeiboPost>()
+            for (c in cards) {
+                val obj = c.asObj() ?: continue
+                obj.obj("mblog")?.let { m -> parseStatusToPost(m)?.let { posts += it.copy(bookmarked = true) } }
+                obj.arr("card_group").orEmpty().forEach { sub ->
+                    sub.asObj()?.obj("mblog")?.let { m -> parseStatusToPost(m)?.let { posts += it.copy(bookmarked = true) } }
+                }
+            }
+            posts
+        }
+    }
+
     /** Fetch real threaded comments (including sub-comments) */
     suspend fun fetchComments(cookie: String, xsrf: String, postMid: String): Result<List<PostComment>> = withContext(Dispatchers.IO) {
         runCatching {

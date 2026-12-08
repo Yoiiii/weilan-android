@@ -13,9 +13,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -125,7 +127,12 @@ fun GradientAvatar(
     isLive: Boolean = false
 ) {
     val colors = LocalWeilanColors.current
-    val shape = if (cornerRadius != null) RoundedCornerShape(cornerRadius) else WeilanRadius.PillShape
+    val prefs = LocalWeilanPrefs.current
+    val shape = when {
+        cornerRadius != null -> RoundedCornerShape(cornerRadius)
+        prefs.avatarShapeSquare -> WeilanRadius.InnerShape
+        else -> WeilanRadius.PillShape
+    }
     val liveBrush = Brush.linearGradient(listOf(Color(0xFFFF2D55), Color(0xFFFF6B35)))
 
     Box(contentAlignment = Alignment.Center) {
@@ -321,8 +328,8 @@ fun RichWeiboText(
     Text(
         text = annotated,
         color = colors.textPrimary,
-        fontSize = prefs.fontScale.bodySize,
-        lineHeight = prefs.fontScale.bodyLineHeight,
+        fontSize = prefs.effectiveBodySize,
+        lineHeight = prefs.effectiveLineHeight,
         modifier = modifier
     )
 }
@@ -339,6 +346,7 @@ fun MediaArtTile(
     onClick: (() -> Unit)? = null
 ) {
     val colors = LocalWeilanColors.current
+    val prefs = LocalWeilanPrefs.current
     val useOriginal = preferLarge || LocalPreferOriginalImage.current
     val targetUrl = if (useOriginal) (art.largeImageUrl ?: art.imageUrl) else (art.imageUrl ?: art.largeImageUrl)
     Box(
@@ -357,6 +365,9 @@ fun MediaArtTile(
                 alignment = alignment,
                 modifier = Modifier.fillMaxSize()
             )
+            if (prefs.isDark && prefs.dimImageInDark) {
+                Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.24f)))
+            }
         } else {
             Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -770,6 +781,7 @@ fun WeiboArticlePreviewCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WeiboPostCard(
     post: WeiboPost,
@@ -784,7 +796,9 @@ fun WeiboPostCard(
     onLikeClick: () -> Unit,
     onRepostClick: () -> Unit,
     onBookmarkClick: () -> Unit,
-    onMoreClick: () -> Unit
+    onMoreClick: () -> Unit,
+    requireLongPressLike: Boolean = false,
+    onLongPressHint: () -> Unit = {}
 ) {
     val colors = LocalWeilanColors.current
     val prefs = LocalWeilanPrefs.current
@@ -827,7 +841,7 @@ fun WeiboPostCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = post.author,
-                                color = colors.textPrimary,
+                                color = if (prefs.nameFollowAccent) colors.accentText else colors.textPrimary,
                                 fontSize = 13.5.sp,
                                 lineHeight = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -866,121 +880,136 @@ fun WeiboPostCard(
             }
 
             Spacer(Modifier.height(10.dp))
-            RichWeiboText(text = post.text, inlineLinks = post.inlineLinks)
-            if (post.isLongText && !post.isExpanded) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "查看全文",
-                    color = colors.accentText,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(WeilanRadius.MicroShape)
-                        .clickable(onClick = onExpandText)
-                        .padding(vertical = 2.dp, horizontal = 2.dp)
-                )
-            }
-
-            // Media Grid
-            if (post.mediaArts.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                BentoMediaGrid(mediaArts = post.mediaArts, onImageClick = onImageClick)
-            }
-
-            // Video Preview Card
-            post.videoMeta?.let { video ->
-                Spacer(Modifier.height(10.dp))
-                WeiboVideoPreviewCard(video = video, onClick = onVideoClick)
-            }
-
-            // Deep Article Preview Card
-            post.articleCard?.let { article ->
-                Spacer(Modifier.height(10.dp))
-                WeiboArticlePreviewCard(article = article)
-            }
-
-            // Tonal Nested Quote Card (full text + images + video)
-            post.quote?.let { quote ->
-                Spacer(Modifier.height(10.dp))
-                QuotePostBlock(
-                    quote = quote,
-                    onQuoteClick = onQuoteClick,
-                    onImageClick = onQuoteImageClick,
-                    onExpandClick = onExpandQuoteText,
-                    onVideoClick = onVideoClick
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Minimal Action Row
-            val likeScale by animateFloatAsState(
-                targetValue = if (post.liked) 1.15f else 1.0f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                label = "likeScale"
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = if (prefs.leftIndentBody) 48.dp else 0.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(WeilanRadius.InnerShape)
-                        .clickable(onClick = onRepostClick)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Icon(Icons.Rounded.Repeat, "转发", tint = colors.textTertiary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("${post.reposts}", color = colors.textTertiary, fontSize = 12.sp)
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(WeilanRadius.InnerShape)
-                        .clickable(onClick = onPostClick)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Icon(Icons.Outlined.ChatBubbleOutline, "评论", tint = colors.textTertiary, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("${post.commentsCount}", color = colors.textTertiary, fontSize = 12.sp)
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(WeilanRadius.InnerShape)
-                        .clickable(onClick = onLikeClick)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Icon(
-                        imageVector = if (post.liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = "赞",
-                        tint = if (post.liked) colors.accent else colors.textTertiary,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .scale(likeScale)
-                    )
-                    Spacer(Modifier.width(5.dp))
+                RichWeiboText(text = post.text, inlineLinks = post.inlineLinks)
+                if (post.isLongText && !post.isExpanded) {
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "${post.likes}",
-                        color = if (post.liked) colors.accent else colors.textTertiary,
-                        fontSize = 12.sp
+                        text = "查看全文",
+                        color = colors.accentText,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(WeilanRadius.MicroShape)
+                            .clickable(onClick = onExpandText)
+                            .padding(vertical = 2.dp, horizontal = 2.dp)
                     )
                 }
 
-                Icon(
-                    imageVector = if (post.bookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = "收藏",
-                    tint = if (post.bookmarked) colors.accent else colors.textTertiary,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onBookmarkClick)
-                        .padding(5.dp)
+                // Media Grid
+                if (post.mediaArts.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    BentoMediaGrid(mediaArts = post.mediaArts, onImageClick = onImageClick)
+                }
+
+                // Video Preview Card
+                post.videoMeta?.let { video ->
+                    Spacer(Modifier.height(10.dp))
+                    WeiboVideoPreviewCard(video = video, onClick = onVideoClick)
+                }
+
+                // Deep Article Preview Card
+                post.articleCard?.let { article ->
+                    Spacer(Modifier.height(10.dp))
+                    WeiboArticlePreviewCard(article = article)
+                }
+
+                // Tonal Nested Quote Card (full text + images + video)
+                post.quote?.let { quote ->
+                    Spacer(Modifier.height(10.dp))
+                    QuotePostBlock(
+                        quote = quote,
+                        onQuoteClick = onQuoteClick,
+                        onImageClick = onQuoteImageClick,
+                        onExpandClick = onExpandQuoteText,
+                        onVideoClick = onVideoClick
+                    )
+                }
+            }
+
+            if (prefs.showActionButtons) {
+                Spacer(Modifier.height(12.dp))
+
+                // Minimal Action Row
+                val likeScale by animateFloatAsState(
+                    targetValue = if (post.liked) 1.15f else 1.0f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                    label = "likeScale"
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(WeilanRadius.InnerShape)
+                            .clickable(onClick = onRepostClick)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Repeat, "转发", tint = colors.textTertiary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("${post.reposts}", color = colors.textTertiary, fontSize = 12.sp)
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(WeilanRadius.InnerShape)
+                            .clickable(onClick = onPostClick)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Outlined.ChatBubbleOutline, "评论", tint = colors.textTertiary, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("${post.commentsCount}", color = colors.textTertiary, fontSize = 12.sp)
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(WeilanRadius.InnerShape)
+                            .combinedClickable(
+                                onClick = {
+                                    if (requireLongPressLike) onLongPressHint() else onLikeClick()
+                                },
+                                onLongClick = { onLikeClick() }
+                            )
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (post.liked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = "赞",
+                            tint = if (post.liked) colors.accent else colors.textTertiary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .scale(likeScale)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "${post.likes}",
+                            color = if (post.liked) colors.accent else colors.textTertiary,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    if (prefs.showBookmarkButton) {
+                        Icon(
+                            imageVector = if (post.bookmarked) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = "收藏",
+                            tint = if (post.bookmarked) colors.accent else colors.textTertiary,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onBookmarkClick)
+                                .padding(5.dp)
+                        )
+                    }
+                }
             }
         }
     }
