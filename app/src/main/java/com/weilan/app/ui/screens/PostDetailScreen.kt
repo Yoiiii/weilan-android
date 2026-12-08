@@ -201,7 +201,7 @@ fun PostDetailScreen(
                                 Text(post.author, color = colors.textPrimary, fontSize = 14.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                                 UserBadgesRow(post.verifiedBadge, post.vipLevel, post.isSvip)
                             }
-                            Text("${post.time} · ${post.source}", color = colors.textTertiary, fontSize = 11.5.sp, lineHeight = 14.sp)
+                            Text("${post.displayTime()} · ${post.source}", color = colors.textTertiary, fontSize = 11.5.sp, lineHeight = 14.sp)
                         }
                     }
                     Spacer(Modifier.height(12.dp))

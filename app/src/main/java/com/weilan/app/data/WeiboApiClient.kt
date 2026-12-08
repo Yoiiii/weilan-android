@@ -881,11 +881,13 @@ class WeiboApiClient {
             val rtLinks = extractInlineLinks(rtRawHtml)
             val rtRawText = cleanHtml(rtRawHtml)
             val rtIsLong = (rt.bool("isLongText") == true) || rtRawText.endsWith("全文")
+            val rtRawCreated = rt.str("created_at").orEmpty()
             QuotePost(
                 rawMid = rtMid,
                 authorUid = rtUid,
                 author = "@$rtAuthor",
-                time = formatCreatedAt(rt.str("created_at").orEmpty()),
+                time = formatCreatedAt(rtRawCreated),
+                createdAtEpoch = parseCreatedAtEpoch(rtRawCreated),
                 text = if (rtIsLong) stripTrailingFullTextTag(rtRawText) else rtRawText,
                 inlineLinks = rtLinks,
                 isLongText = rtIsLong,
@@ -912,6 +914,7 @@ class WeiboApiClient {
             isLive = isLive,
             liveRoomUrl = liveRoomUrl,
             time = created,
+            createdAtEpoch = parseCreatedAtEpoch(mblog.str("created_at").orEmpty()),
             source = source,
             text = text,
             inlineLinks = inlineLinks,

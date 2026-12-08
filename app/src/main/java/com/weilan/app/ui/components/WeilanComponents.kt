@@ -596,7 +596,7 @@ fun QuotePostBlock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(quote.author, color = colors.accentText, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(quote.time, color = colors.textTertiary, fontSize = 11.sp)
+            Text(quote.displayTime(), color = colors.textTertiary, fontSize = 11.sp)
         }
 
         if (quote.text.isNotBlank()) {
@@ -843,7 +843,7 @@ fun WeiboPostCard(
                             )
                         }
                         Text(
-                            text = "${post.time} · ${post.source}",
+                            text = "${post.displayTime()} · ${post.source}",
                             color = colors.textTertiary,
                             fontSize = 11.sp,
                             lineHeight = 13.sp,

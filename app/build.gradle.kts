@@ -15,8 +15,8 @@ android {
         applicationId = "com.weilan.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "0.9.21"
+        versionCode = 40
+        versionName = "0.9.22"
     }
 
     val keystorePropsFile = rootProject.file("keystore.properties")

@@ -1,6 +1,39 @@
 package com.weilan.app.data
 
 import androidx.compose.ui.graphics.Color
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+/**
+ * 基于真实毫秒时间戳动态格式化相对时间，杜绝缓存或停留后时间定格在“刚刚/几分钟前”：
+ * - < 1 分钟：刚刚
+ * - 1~59 分钟：X分钟前
+ * - 当天 >= 60 分钟：今天 HH:mm
+ * - 同年非今天：MM-dd
+ * - 跨年：yyyy-MM-dd
+ */
+fun formatEpochRelativeTime(epochMs: Long, fallback: String): String {
+    if (epochMs <= 0L) return fallback
+    return runCatching {
+        val zone = ZoneId.systemDefault()
+        val zoned = Instant.ofEpochMilli(epochMs).atZone(zone)
+        val now = ZonedDateTime.now(zone)
+        val diffMin = Duration.between(zoned, now).toMinutes()
+        when {
+            diffMin < 1L -> "刚刚"
+            diffMin < 60L -> "${diffMin}分钟前"
+            zoned.toLocalDate() == now.toLocalDate() ->
+                "今天 " + zoned.format(DateTimeFormatter.ofPattern("HH:mm"))
+            zoned.year == now.year ->
+                zoned.format(DateTimeFormatter.ofPattern("MM-dd"))
+            else ->
+                zoned.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
+        }
+    }.getOrDefault(fallback)
+}
 
 enum class ArtScene { SUNSET, WAVE, CITY, MOUNTAIN, ARCH }
 
@@ -48,13 +81,16 @@ data class QuotePost(
     val authorUid: String = "",
     val author: String,
     val time: String,
+    val createdAtEpoch: Long = 0L,
     val text: String,
     val inlineLinks: List<InlineLink> = emptyList(),
     val isLongText: Boolean = false,
     val isExpanded: Boolean = false,
     val mediaArts: List<MediaArt> = emptyList(),
     val videoMeta: VideoMeta? = null
-)
+) {
+    fun displayTime(): String = formatEpochRelativeTime(createdAtEpoch, time)
+}
 
 data class SubComment(
     val id: Long,
@@ -135,6 +171,7 @@ data class WeiboPost(
     val isLive: Boolean = false,
     val liveRoomUrl: String? = null,
     val time: String,
+    val createdAtEpoch: Long = 0L,
     val source: String,
     val text: String,
     val inlineLinks: List<InlineLink> = emptyList(),
@@ -150,7 +187,9 @@ data class WeiboPost(
     val liked: Boolean = false,
     val bookmarked: Boolean = false,
     val comments: List<PostComment> = emptyList()
-)
+) {
+    fun displayTime(): String = formatEpochRelativeTime(createdAtEpoch, time)
+}
 
 data class HotSearchItem(
     val rank: Int,

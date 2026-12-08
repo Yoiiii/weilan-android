@@ -411,11 +411,14 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     } else {
                         persistedSeenPostIds
                     }
+                    val oldIds = oldPosts.map { it.id }.toSet()
                     val freshIds = data.posts.map { it.id }.toSet()
-                    val mergedPosts = if (oldPosts.isEmpty()) {
-                        data.posts
-                    } else {
+                    // 仅当新拉页与旧列表有交集时才无缝拼接；无交集说明期间新增超过一页，重置为连续时间线并更新游标，彻底避免中间微博断层缺失
+                    val hasOverlap = oldPosts.isNotEmpty() && data.posts.any { it.id in oldIds }
+                    val mergedPosts = if (hasOverlap) {
                         data.posts + oldPosts.filterNot { it.id in freshIds }
+                    } else {
+                        data.posts
                     }
 
                     // Count genuinely new posts above the first previously-seen post
@@ -433,13 +436,17 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     val updatedSeen = (data.posts.take(40).map { it.rawMid } + knownIds).take(80).toSet()
                     persistedSeenPostIds = updatedSeen
                     newSeenIdsToPersist = updatedSeen
-                    val resolvedNextMaxId = if (oldPosts.isEmpty()) data.nextMaxId else (s.nextMaxId ?: data.nextMaxId)
+                    val resolvedNextMaxId = if (hasOverlap) {
+                        s.nextMaxId ?: data.nextMaxId
+                    } else {
+                        data.nextMaxId
+                    }
                     postsToCache = mergedPosts
                     nextMaxIdToCache = resolvedNextMaxId
 
                     val dividerBeforeId = when {
-                        oldPosts.isNotEmpty() && newCount > 0 -> oldPosts.first().id
-                        oldPosts.isEmpty() -> null
+                        hasOverlap && newCount > 0 -> oldPosts.first().id
+                        !hasOverlap -> null
                         else -> s.lastReadDividerBeforePostId
                     }
 
@@ -778,6 +785,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             avatarEnd = Color(0xFF6366F1),
             verified = false,
             time = quote.time,
+            createdAtEpoch = quote.createdAtEpoch,
             source = "原微博",
             text = quote.text,
             inlineLinks = quote.inlineLinks,
