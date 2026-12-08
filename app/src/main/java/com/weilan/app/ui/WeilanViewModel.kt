@@ -1203,7 +1203,11 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         val post = state.findPostById(lb.postId) ?: return
         val arts = if (lb.isQuoteMedia) post.quote?.mediaArts.orEmpty() else post.mediaArts
         val art = arts.getOrNull(lb.index) ?: return
-        val url = art.largeImageUrl ?: art.imageUrl ?: return
+        val url = if (state.customSettings.saveOriginalImage) {
+            art.largeImageUrl ?: art.imageUrl
+        } else {
+            art.imageUrl ?: art.largeImageUrl
+        } ?: return
         viewModelScope.launch {
             showToast("正在保存原图到相册…")
             val res = ImageSaver.saveToGallery(getApplication(), url)
@@ -1436,7 +1440,10 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             openLoginScreen()
             return
         }
-        _uiState.update { it.copy(composeOpen = open) }
+        _uiState.update {
+            if (!open) it.copy(composeOpen = false, composeDraftText = "")
+            else it.copy(composeOpen = true)
+        }
     }
 
     fun publishPostWithMedia(text: String, imageUris: List<Uri>, visible: Int) {
@@ -1471,6 +1478,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         isPublishing = false,
                         composeOpen = false,
+                        composeDraftText = "",
                         toastMessage = if (uploadedIds.isNotEmpty()) "已发布图文微博 (${uploadedIds.size}图)" else "已发布到微博"
                     )
                 }
@@ -1691,6 +1699,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearComposeDraftText() = _uiState.update { it.copy(composeDraftText = "") }
 
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun clearImageCache() {
         viewModelScope.launch {
             runCatching {

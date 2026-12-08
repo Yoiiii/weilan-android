@@ -94,6 +94,7 @@ fun PostDetailScreen(
     isLoadingReposts: Boolean,
     isLoadingLikes: Boolean,
     commentSort: CommentSort,
+    showSubCommentsPreview: Boolean = true,
     onSortChange: (CommentSort) -> Unit,
     onBack: () -> Unit,
     onAuthorClick: () -> Unit = {},
@@ -367,6 +368,7 @@ fun PostDetailScreen(
                         items(sortedComments, key = { it.id }) { comment ->
                             CommentItemCard(
                                 comment = comment,
+                                showSubCommentsPreview = showSubCommentsPreview,
                                 onAuthorClick = { if (comment.authorUid.isNotBlank()) onUserClick(comment.authorUid) },
                                 onLike = { onCommentLike(comment.id) },
                                 onReplyClick = { replyTargetAuthor = comment.author },
@@ -567,6 +569,7 @@ private fun DetailEmptyHint(text: String) {
 @Composable
 private fun CommentItemCard(
     comment: PostComment,
+    showSubCommentsPreview: Boolean = true,
     onAuthorClick: () -> Unit = {},
     onLike: () -> Unit,
     onReplyClick: () -> Unit,
@@ -655,7 +658,7 @@ private fun CommentItemCard(
 
             // Nested Sub-Comments (按 HTML 富文本样式：加粗作者 + 主题色 @被回复人 + 次级正文，展示前 2 条 + 末尾共 N 条回复)
             val replyTotal = maxOf(comment.totalReplyCount, comment.replies.size)
-            if (replyTotal > 0) {
+            if (replyTotal > 0 && showSubCommentsPreview) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

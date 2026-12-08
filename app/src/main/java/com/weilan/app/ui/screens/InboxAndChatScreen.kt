@@ -78,9 +78,15 @@ fun InboxScreen(
     val tightStyle = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
 
     val showChats = state.inboxFilter == "全部" || state.inboxFilter == "私信"
-    val filteredChats = remember(state.chats, trimmedQuery) {
-        if (trimmedQuery.isEmpty()) state.chats
-        else state.chats.filter { c ->
+    val filteredChats = remember(state.chats, trimmedQuery, state.customSettings.muteSubscriptionDm) {
+        val base = if (state.customSettings.muteSubscriptionDm) {
+            val mutedKeywords = listOf("订阅", "未关注人", "微博任务", "微博会员", "官方通知", "活动")
+            state.chats.filterNot { c -> mutedKeywords.any { kw -> c.user.contains(kw, ignoreCase = true) } }
+        } else {
+            state.chats
+        }
+        if (trimmedQuery.isEmpty()) base
+        else base.filter { c ->
             c.user.contains(trimmedQuery, ignoreCase = true) ||
                 c.messages.any { it.text.contains(trimmedQuery, ignoreCase = true) }
         }

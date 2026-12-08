@@ -317,6 +317,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                     isLoadingReposts = state.isLoadingReposts,
                     isLoadingLikes = state.isLoadingLikes,
                     commentSort = state.commentSort,
+                    showSubCommentsPreview = state.customSettings.showSubCommentsPreview,
                     onSortChange = { viewModel.setCommentSort(it) },
                     onBack = { viewModel.closeDetail() },
                     onAuthorClick = { viewModel.handleAvatarClick(post.authorUid, post.author, post.isLive, post.liveRoomUrl) },
