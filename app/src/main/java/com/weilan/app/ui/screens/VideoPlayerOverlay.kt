@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,9 +78,12 @@ import kotlinx.coroutines.delay
 @Composable
 fun VideoPlayerOverlay(
     post: WeiboPost,
+    cookie: String = "",
     onClose: () -> Unit,
     onLikeClick: () -> Unit,
-    onCommentClick: () -> Unit
+    onCommentClick: () -> Unit,
+    onRefreshUrl: () -> Unit = {},
+    onOpenWebFallback: (String, String) -> Unit = { _, _ -> }
 ) {
     val video = post.videoMeta ?: post.quote?.videoMeta ?: return
     val context = LocalContext.current
@@ -93,6 +97,14 @@ fun VideoPlayerOverlay(
 
     var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
     var mediaPlayerRef by remember { mutableStateOf<MediaPlayer?>(null) }
+    var isPrepared by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var retriedFresh by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+    var boundUrl by remember { mutableStateOf<String?>(null) }
+    var boundNonce by remember { mutableIntStateOf(-1) }
+
     var durationMs by remember { mutableIntStateOf(0) }
     var positionMs by remember { mutableIntStateOf(0) }
     var isDragging by remember { mutableStateOf(false) }
@@ -101,9 +113,21 @@ fun VideoPlayerOverlay(
     var seekFeedback by remember { mutableStateOf<String?>(null) }
     var seekFeedbackIsRight by remember { mutableStateOf(true) }
 
-    // Restore default orientation when leaving video player
+    val videoHeaders = remember(cookie) {
+        buildMap {
+            put("Referer", "https://m.weibo.cn/")
+            put(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            )
+            if (cookie.isNotBlank()) put("Cookie", cookie)
+        }
+    }
+
+    // Restore default orientation & stop playback when leaving video player
     DisposableEffect(Unit) {
         onDispose {
+            runCatching { videoViewRef?.stopPlayback() }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
@@ -115,10 +139,10 @@ fun VideoPlayerOverlay(
         }
     }
 
-    LaunchedEffect(videoViewRef, playing, isDragging) {
+    LaunchedEffect(videoViewRef, isPrepared, playing, isDragging) {
         while (true) {
             val vv = videoViewRef
-            if (vv != null && !isDragging) {
+            if (vv != null && isPrepared && !isDragging) {
                 val dur = vv.duration
                 if (dur > 0) durationMs = dur
                 val cur = vv.currentPosition
@@ -128,12 +152,13 @@ fun VideoPlayerOverlay(
         }
     }
 
-    LaunchedEffect(muted, speedIdx, mediaPlayerRef) {
+    LaunchedEffect(muted, speedIdx, mediaPlayerRef, isPrepared) {
         val mp = mediaPlayerRef ?: return@LaunchedEffect
+        if (!isPrepared) return@LaunchedEffect
         runCatching {
             val vol = if (muted) 0f else 1f
             mp.setVolume(vol, vol)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && mp.isPlaying) {
                 mp.playbackParams = mp.playbackParams.setSpeed(speeds[speedIdx])
             }
         }
@@ -141,6 +166,7 @@ fun VideoPlayerOverlay(
 
     fun seekBy(deltaMs: Int) {
         val vv = videoViewRef ?: return
+        if (!isPrepared) return
         val dur = if (durationMs > 0) durationMs else vv.duration
         if (dur <= 0) return
         val target = (vv.currentPosition + deltaMs).coerceIn(0, dur)
@@ -150,12 +176,15 @@ fun VideoPlayerOverlay(
         seekFeedback = if (deltaMs > 0) "+10s" else "-10s"
     }
 
+    val currentStreamUrl = video.streamUrl
+    val webFallbackUrl = video.pageUrl ?: "https://m.weibo.cn/detail/${post.rawMid}"
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        if (!video.streamUrl.isNullOrBlank()) {
+        if (!currentStreamUrl.isNullOrBlank()) {
             AndroidView(
                 modifier = if (isLandscape) {
                     Modifier.fillMaxHeight().align(Alignment.Center)
@@ -165,33 +194,76 @@ fun VideoPlayerOverlay(
                 factory = { ctx ->
                     VideoView(ctx).apply {
                         videoViewRef = this
-                        setVideoURI(
-                            Uri.parse(video.streamUrl),
-                            mapOf("Referer" to "https://m.weibo.cn/")
-                        )
                         setOnPreparedListener { mp ->
                             mediaPlayerRef = mp
+                            isPrepared = true
+                            isBuffering = false
+                            errorMessage = null
                             mp.isLooping = true
                             durationMs = mp.duration.coerceAtLeast(0)
-                            mp.start()
+                            val vol = if (muted) 0f else 1f
+                            runCatching { mp.setVolume(vol, vol) }
+                            if (playing) mp.start()
                         }
+                        setOnInfoListener { _, what, _ ->
+                            when (what) {
+                                MediaPlayer.MEDIA_INFO_BUFFERING_START -> isBuffering = true
+                                MediaPlayer.MEDIA_INFO_BUFFERING_END,
+                                MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> isBuffering = false
+                            }
+                            false
+                        }
+                        setOnErrorListener { _, what, extra ->
+                            isPrepared = false
+                            isBuffering = false
+                            if (!retriedFresh) {
+                                retriedFresh = true
+                                isBuffering = true
+                                onRefreshUrl()
+                            } else {
+                                errorMessage = "视频播放失败 ($what/$extra)"
+                            }
+                            true
+                        }
+                        boundUrl = currentStreamUrl
+                        boundNonce = reloadNonce
+                        isPrepared = false
+                        isBuffering = true
+                        setVideoURI(Uri.parse(currentStreamUrl), videoHeaders)
                     }
                 },
                 update = { vv ->
                     videoViewRef = vv
-                    if (playing && !vv.isPlaying) vv.start()
-                    else if (!playing && vv.isPlaying) vv.pause()
+                    if (boundUrl != currentStreamUrl || boundNonce != reloadNonce) {
+                        boundUrl = currentStreamUrl
+                        boundNonce = reloadNonce
+                        isPrepared = false
+                        isBuffering = true
+                        errorMessage = null
+                        runCatching { vv.stopPlayback() }
+                        vv.setVideoURI(Uri.parse(currentStreamUrl), videoHeaders)
+                    } else if (isPrepared) {
+                        if (playing && !vv.isPlaying) vv.start()
+                        else if (!playing && vv.isPlaying) vv.pause()
+                    }
                 }
             )
+        } else {
+            LaunchedEffect(Unit) {
+                if (!retriedFresh) {
+                    retriedFresh = true
+                    onRefreshUrl()
+                }
+            }
         }
 
         // Gesture Layer: Single tap play/pause, Left/Right double tap -10s/+10s
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(isPrepared) {
                     detectTapGestures(
-                        onTap = { playing = !playing },
+                        onTap = { if (isPrepared) playing = !playing },
                         onDoubleTap = { offset ->
                             if (offset.x < size.width / 2f) seekBy(-10_000) else seekBy(10_000)
                         }
@@ -199,7 +271,64 @@ fun VideoPlayerOverlay(
                 }
         )
 
-        if (!playing) {
+        if (isBuffering && errorMessage == null) {
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(34.dp)
+                )
+                Text("正在加载视频…", color = Color(0xCCFFFFFF), fontSize = 12.sp)
+            }
+        }
+
+        if (errorMessage != null || (currentStreamUrl.isNullOrBlank() && retriedFresh && !isBuffering)) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = errorMessage ?: "未能获取到直链视频流",
+                    color = Color.White,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0x33FFFFFF))
+                            .clickable {
+                                errorMessage = null
+                                isBuffering = true
+                                reloadNonce++
+                                onRefreshUrl()
+                            }
+                            .padding(horizontal = 18.dp, vertical = 9.dp)
+                    ) {
+                        Text("重试播放", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFFE11D48))
+                            .clickable { onOpenWebFallback(webFallbackUrl, video.title) }
+                            .padding(horizontal = 18.dp, vertical = 9.dp)
+                    ) {
+                        Text("网页播放", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        if (!playing && isPrepared && errorMessage == null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)

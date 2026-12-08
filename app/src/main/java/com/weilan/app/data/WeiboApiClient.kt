@@ -1057,17 +1057,50 @@ class WeiboApiClient {
         }
     }
 
+    /** Refresh a post's video stream URL when cached link expired or missing */
+    suspend fun fetchFreshVideoMeta(
+        cookie: String,
+        xsrf: String,
+        rawMid: String
+    ): Result<VideoMeta> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://m.weibo.cn/statuses/show?id=$rawMid"
+            val root = executeJson(buildRequest(url, cookie, xsrf).get().build())
+                ?: error("无法刷新视频地址")
+            val data = root.obj("data") ?: error("视频数据为空")
+            val meta = parseVideoMeta(data.obj("page_info"))
+                ?: parseVideoMeta(data.obj("retweeted_status")?.obj("page_info"))
+                ?: error("未找到可用视频流")
+            meta
+        }
+    }
+
     private fun parseVideoMeta(pageInfo: JsonObject?): VideoMeta? {
         if (pageInfo == null) return null
-        if (pageInfo.str("type").orEmpty() != "video") return null
+        val pageType = pageInfo.str("type").orEmpty()
+        if (pageType != "video" && pageInfo.obj("media_info") == null && pageInfo.obj("urls") == null) return null
         val mediaInfo = pageInfo.obj("media_info")
-        val streamUrl = fixUrl(
-            mediaInfo?.str("mp4_720p_mp4")
-                ?: mediaInfo?.str("mp4_hd_url")
-                ?: mediaInfo?.str("stream_url_hd")
-                ?: mediaInfo?.str("stream_url")
+        val urls = pageInfo.obj("urls")
+        val rawCandidates = listOfNotNull(
+            urls?.str("mp4_720p_mp4"),
+            mediaInfo?.str("mp4_720p_mp4"),
+            urls?.str("mp4_hd_mp4"),
+            mediaInfo?.str("mp4_hd_url"),
+            mediaInfo?.str("stream_url_hd"),
+            urls?.str("mp4_ld_mp4"),
+            mediaInfo?.str("mp4_sd_url"),
+            mediaInfo?.str("stream_url")
+        )
+        val streamUrl = rawCandidates
+            .map { fixUrl(it) }
+            .firstOrNull { it.startsWith("http") }
+            .orEmpty()
+        val pageUrl = fixUrl(
+            pageInfo.str("page_url")
+                ?: mediaInfo?.str("h5_url")
                 ?: ""
         )
+        if (streamUrl.isBlank() && pageUrl.isBlank() && pageType != "video") return null
         val coverUrl = fixUrl(pageInfo.obj("page_pic")?.str("url").orEmpty())
         val durationSec = mediaInfo?.int("duration") ?: 0
         val durationStr = if (durationSec > 0) "%02d:%02d".format(durationSec / 60, durationSec % 60) else "视频"
@@ -1076,7 +1109,8 @@ class WeiboApiClient {
             duration = durationStr,
             views = pageInfo.str("content2").orEmpty().ifBlank { "高清播放" },
             coverUrl = coverUrl.ifBlank { null },
-            streamUrl = streamUrl.ifBlank { null }
+            streamUrl = streamUrl.ifBlank { null },
+            pageUrl = pageUrl.ifBlank { null }
         )
     }
 
@@ -1235,7 +1269,9 @@ class WeiboApiClient {
     }
 
     private fun fixUrl(raw: String): String {
-        val url = raw.split(";", ",").firstOrNull()?.trim().orEmpty()
+        // Only split multiple URLs (separated by ',' or ';' before another http(s):// or //),
+        // NEVER split commas inside query params such as Weibo video CDN's "KID=unistore,video".
+        val url = raw.split(Regex("[;,]\\s*(?=https?://|//)")).firstOrNull()?.trim().orEmpty()
         return when {
             url.startsWith("//") -> "https:$url"
             url.startsWith("http://") -> url.replaceFirst("http://", "https://")

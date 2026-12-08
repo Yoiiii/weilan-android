@@ -381,11 +381,17 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             videoPost?.let { post ->
                 VideoPlayerOverlay(
                     post = post,
+                    cookie = state.session.cookie,
                     onClose = { viewModel.closeVideo() },
                     onLikeClick = { viewModel.toggleLike(post.id) },
                     onCommentClick = {
                         viewModel.closeVideo()
                         viewModel.openDetail(post.id)
+                    },
+                    onRefreshUrl = { viewModel.refreshVideoUrl(post.id) },
+                    onOpenWebFallback = { url, title ->
+                        viewModel.closeVideo()
+                        viewModel.openInAppWeb(url, title)
                     }
                 )
             }

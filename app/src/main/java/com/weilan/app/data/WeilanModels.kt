@@ -61,7 +61,8 @@ data class VideoMeta(
     val startColor: Color = Color(0xFF0F172A),
     val endColor: Color = Color(0xFF4F46E5),
     val coverUrl: String? = null,
-    val streamUrl: String? = null
+    val streamUrl: String? = null,
+    val pageUrl: String? = null
 )
 
 data class ArticleCard(

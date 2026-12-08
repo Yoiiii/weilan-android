@@ -1244,7 +1244,49 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- Video ---
-    fun openVideo(postId: Long) = _uiState.update { it.copy(activeVideoPostId = postId) }
+    private fun isVideoUrlBrokenOrExpired(url: String?): Boolean {
+        if (url.isNullOrBlank()) return true
+        // Old cached URLs truncated at "KID=unistore" (missing ",video")
+        if (url.endsWith("KID=unistore")) return true
+        val expMatch = Regex("[?&]Expires=(\\d+)").find(url)
+        val expSec = expMatch?.groupValues?.getOrNull(1)?.toLongOrNull()
+        if (expSec != null) {
+            val nowSec = System.currentTimeMillis() / 1000L
+            if (expSec <= nowSec + 30L) return true
+        }
+        return false
+    }
+
+    fun openVideo(postId: Long) {
+        _uiState.update { it.copy(activeVideoPostId = postId) }
+        val post = _uiState.value.findPostById(postId) ?: return
+        val video = post.videoMeta ?: post.quote?.videoMeta
+        if (isVideoUrlBrokenOrExpired(video?.streamUrl)) {
+            refreshVideoUrl(postId)
+        }
+    }
+
+    fun refreshVideoUrl(postId: Long) {
+        val state = _uiState.value
+        val post = state.findPostById(postId) ?: return
+        val targetMid = if (post.videoMeta != null) post.rawMid else (post.quote?.rawMid?.ifBlank { post.rawMid } ?: post.rawMid)
+        if (targetMid.isBlank()) return
+        viewModelScope.launch {
+            api.fetchFreshVideoMeta(state.session.cookie, state.session.xsrfToken, targetMid)
+                .onSuccess { fresh ->
+                    updatePostAcrossLists(postId) { p ->
+                        if (p.videoMeta != null) {
+                            p.copy(videoMeta = fresh)
+                        } else if (p.quote?.videoMeta != null) {
+                            p.copy(quote = p.quote.copy(videoMeta = fresh))
+                        } else {
+                            p.copy(videoMeta = fresh)
+                        }
+                    }
+                }
+        }
+    }
+
     fun closeVideo() = _uiState.update { it.copy(activeVideoPostId = null) }
 
     // --- Inbox & DM Chat ---
