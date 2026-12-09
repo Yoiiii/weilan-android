@@ -59,6 +59,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.weilan.app.BuildConfig
+import com.weilan.app.data.VerifiedBadgeType
+import com.weilan.app.data.WeiboPost
 import com.weilan.app.data.formatEpochRelativeTime
 import com.weilan.app.ui.WeilanUiState
 import com.weilan.app.ui.WeilanViewModel
@@ -182,9 +184,58 @@ fun SettingsAndHubScreen(
             HorizontalDivider(thickness = 0.7.dp, color = colors.border)
         }
 
+        // Pinned Real WeiboPostCard Live Preview for Appearance Settings (100% identical to real feed)
+        if (page == "appearance") {
+            var previewLiked by remember { mutableStateOf(true) }
+            var previewBookmarked by remember { mutableStateOf(false) }
+            val previewPost = remember(custom.customTail, previewLiked, previewBookmarked) {
+                WeiboPost(
+                    id = -1L,
+                    rawMid = "preview",
+                    authorUid = "",
+                    author = "微澜体验官",
+                    avatarChar = "澜",
+                    avatarStart = Color(0xFFF59E0B),
+                    avatarEnd = Color(0xFFF97316),
+                    verified = true,
+                    verifiedBadge = VerifiedBadgeType.RED_V,
+                    vipLevel = 6,
+                    isSvip = true,
+                    time = "刚刚",
+                    source = custom.customTail.ifBlank { "Weilan Android" },
+                    text = "拖动下方滑块或切换开关，字号、行距、头像形状与卡片风格会实时生效并自动本地保存。 #微澜客户端# @Weilan",
+                    likes = if (previewLiked) 96 else 95,
+                    reposts = 12,
+                    commentsCount = 28,
+                    liked = previewLiked,
+                    bookmarked = previewBookmarked
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.canvas)
+                    .padding(top = 6.dp, bottom = 4.dp)
+            ) {
+                WeiboPostCard(
+                    post = previewPost,
+                    onPostClick = {},
+                    onImageClick = {},
+                    onVideoClick = {},
+                    onLikeClick = { previewLiked = !previewLiked },
+                    onRepostClick = { viewModel.showToast("预览卡片：点击转发") },
+                    onBookmarkClick = { previewBookmarked = !previewBookmarked },
+                    onMoreClick = {},
+                    requireLongPressLike = custom.longPressLike,
+                    onLongPressHint = { viewModel.showToast("已开启防误触：请长按点赞") }
+                )
+            }
+            HorizontalDivider(thickness = 0.7.dp, color = colors.border)
+        }
+
         // Page Body
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 42.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -235,66 +286,6 @@ fun SettingsAndHubScreen(
                 }
 
                 "appearance" -> {
-                    // Live Interactive Preview Card
-                    item {
-                        val isCard = prefs.layoutStyle == FeedLayoutStyle.CARD
-                        Surface(
-                            shape = if (isCard) WeilanRadius.CardShape else WeilanRadius.MicroShape,
-                            color = colors.surface,
-                            border = BorderStroke(1.dp, colors.border),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    GradientAvatar(
-                                        char = "澜",
-                                        startColor = Color(0xFFF59E0B),
-                                        endColor = Color(0xFFF97316),
-                                        size = 38.dp
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = "微澜样式实时预览",
-                                            color = if (prefs.nameFollowAccent) colors.accentText else colors.textPrimary,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "刚刚 · 来自 ${custom.customTail}",
-                                            color = colors.textTertiary,
-                                            fontSize = 11.sp
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = "拖动下方滑块或切换开关，字号、行距、头像形状与卡片风格会实时生效并自动本地保存。",
-                                    color = colors.textPrimary,
-                                    fontSize = prefs.effectiveBodySize,
-                                    lineHeight = prefs.effectiveLineHeight,
-                                    modifier = Modifier.padding(start = if (prefs.leftIndentBody) 48.dp else 0.dp)
-                                )
-                                if (prefs.showActionButtons) {
-                                    Spacer(Modifier.height(10.dp))
-                                    HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text("↻ 12", color = colors.textTertiary, fontSize = 11.5.sp)
-                                        Text("💬 28", color = colors.textTertiary, fontSize = 11.5.sp)
-                                        Text("♥ 96", color = colors.accent, fontSize = 11.5.sp)
-                                        if (prefs.showBookmarkButton) {
-                                            Text("★", color = colors.textTertiary, fontSize = 11.5.sp)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     item {
                         SettingsSectionCard(title = "字号与版式") {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
