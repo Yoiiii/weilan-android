@@ -70,7 +70,7 @@ fun HomeScreen(
 
     LaunchedEffect(state.homeScrollToTopSignal) {
         if (state.homeScrollToTopSignal > 0) {
-            listState.animateScrollToItem(0)
+            listState.scrollToItem(0)
         }
     }
 
@@ -334,32 +334,29 @@ fun HomeScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                                    .clip(WeilanRadius.PillShape)
-                                    .background(colors.accentSoft)
                                     .clickable {
                                         viewModel.selectTab(com.weilan.app.ui.MainTab.HOME)
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 HorizontalDivider(
                                     modifier = Modifier.weight(1f),
-                                    thickness = 0.6.dp,
-                                    color = colors.accent.copy(alpha = 0.28f)
+                                    thickness = 0.7.dp,
+                                    color = colors.divider
                                 )
                                 Text(
                                     text = "上次看到这里 · 点击刷新",
-                                    color = colors.accentText,
+                                    color = colors.textTertiary,
                                     fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Medium,
                                     modifier = Modifier.padding(horizontal = 10.dp)
                                 )
                                 HorizontalDivider(
                                     modifier = Modifier.weight(1f),
-                                    thickness = 0.6.dp,
-                                    color = colors.accent.copy(alpha = 0.28f)
+                                    thickness = 0.7.dp,
+                                    color = colors.divider
                                 )
                             }
                         }

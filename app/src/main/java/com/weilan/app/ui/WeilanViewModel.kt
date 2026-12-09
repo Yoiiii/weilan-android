@@ -509,6 +509,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     s.copy(
                         posts = mergedPosts,
                         lastReadDividerBeforePostId = dividerBeforeId,
+                        homeScrollToTopSignal = if (newCount != 0 || !hasOverlap) s.homeScrollToTopSignal + 1 else s.homeScrollToTopSignal,
                         nextMaxId = resolvedNextMaxId,
                         isRefreshingFeed = false,
                         loadMoreFailed = false,

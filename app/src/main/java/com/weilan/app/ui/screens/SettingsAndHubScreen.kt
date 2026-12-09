@@ -43,6 +43,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,9 +90,14 @@ fun SettingsAndHubScreen(
     var showCustomTailDialog by remember { mutableStateOf(false) }
     var scanInputText by remember { mutableStateOf("") }
 
+    // Draft state for "appearance" page: only applied & persisted when user clicks "保存"
+    var draftCustom by remember(page, state.customSettings) { mutableStateOf(state.customSettings) }
+    var draftLayoutStyle by remember(page, prefs.layoutStyle) { mutableStateOf(prefs.layoutStyle) }
+
     val pageTitle = when (page) {
         "main" -> "设置中心"
         "appearance" -> "外观与微博样式"
+        "nightMode" -> "夜间模式"
         "reading" -> "阅读与交互"
         "media" -> "媒体与省流"
         "privacy" -> "内容净化与隐私"
@@ -154,6 +160,37 @@ fun SettingsAndHubScreen(
                 }
 
                 when (page) {
+                    "appearance" -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.accent)
+                                .clickable {
+                                    viewModel.setLayoutStyle(draftLayoutStyle)
+                                    viewModel.updateCustomSettings { cur ->
+                                        cur.copy(
+                                            postFontSizeSp = draftCustom.postFontSizeSp,
+                                            postLineHeightExtraSp = draftCustom.postLineHeightExtraSp,
+                                            avatarShapeSquare = draftCustom.avatarShapeSquare,
+                                            showActionButtons = draftCustom.showActionButtons,
+                                            showBookmarkButton = draftCustom.showBookmarkButton,
+                                            nameFollowAccent = draftCustom.nameFollowAccent,
+                                            leftIndentBody = draftCustom.leftIndentBody
+                                        )
+                                    }
+                                    viewModel.showToast("微博样式已保存")
+                                    viewModel.closeSettingsPage()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "保存",
+                                color = colors.accentOn,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                     "hub:history" -> if (state.browseHistory.isNotEmpty()) {
                         Text(
                             text = "清空",
@@ -211,24 +248,36 @@ fun SettingsAndHubScreen(
                     bookmarked = previewBookmarked
                 )
             }
+            val previewPrefs = prefs.copy(
+                layoutStyle = draftLayoutStyle,
+                postFontSizeSp = draftCustom.postFontSizeSp,
+                postLineHeightExtraSp = draftCustom.postLineHeightExtraSp,
+                avatarShapeSquare = draftCustom.avatarShapeSquare,
+                showActionButtons = draftCustom.showActionButtons,
+                showBookmarkButton = draftCustom.showBookmarkButton,
+                nameFollowAccent = draftCustom.nameFollowAccent,
+                leftIndentBody = draftCustom.leftIndentBody
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.canvas)
                     .padding(top = 6.dp, bottom = 4.dp)
             ) {
-                WeiboPostCard(
-                    post = previewPost,
-                    onPostClick = {},
-                    onImageClick = {},
-                    onVideoClick = {},
-                    onLikeClick = { previewLiked = !previewLiked },
-                    onRepostClick = { viewModel.showToast("预览卡片：点击转发") },
-                    onBookmarkClick = { previewBookmarked = !previewBookmarked },
-                    onMoreClick = {},
-                    requireLongPressLike = custom.longPressLike,
-                    onLongPressHint = { viewModel.showToast("已开启防误触：请长按点赞") }
-                )
+                CompositionLocalProvider(LocalWeilanPrefs provides previewPrefs) {
+                    WeiboPostCard(
+                        post = previewPost,
+                        onPostClick = {},
+                        onImageClick = {},
+                        onVideoClick = {},
+                        onLikeClick = { previewLiked = !previewLiked },
+                        onRepostClick = { viewModel.showToast("预览卡片：点击转发") },
+                        onBookmarkClick = { previewBookmarked = !previewBookmarked },
+                        onMoreClick = {},
+                        requireLongPressLike = custom.longPressLike,
+                        onLongPressHint = { viewModel.showToast("已开启防误触：请长按点赞") }
+                    )
+                }
             }
             HorizontalDivider(thickness = 0.7.dp, color = colors.border)
         }
@@ -245,8 +294,14 @@ fun SettingsAndHubScreen(
                         SettingsSectionCard(title = "体验与视觉") {
                             SettingsNavRow(
                                 title = "外观与微博样式",
-                                subtitle = "实时预览 · 字号行距 · 卡片/极简流 · 夜间柔化",
+                                subtitle = "实时预览 · 字号行距 · 卡片/极简流 · 头像与元素",
                                 onClick = { viewModel.openSettingsPage("appearance") }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "夜间模式",
+                                subtitle = "OLED 纯黑 · 跟随系统深色 · 夜间柔化图片",
+                                onClick = { viewModel.openSettingsPage("nightMode") }
                             )
                             HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
                             SettingsNavRow(
@@ -287,15 +342,15 @@ fun SettingsAndHubScreen(
 
                 "appearance" -> {
                     item {
-                        SettingsSectionCard(title = "字号与版式") {
+                        SettingsSectionCard(title = "字号与版式（点击右上角「保存」生效）") {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("正文字号", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                    Text("${custom.postFontSizeSp.roundToInt()} sp", color = colors.accentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${draftCustom.postFontSizeSp.roundToInt()} sp", color = colors.accentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 Slider(
-                                    value = custom.postFontSizeSp,
-                                    onValueChange = { v -> viewModel.updateCustomSettings { it.copy(postFontSizeSp = v) } },
+                                    value = draftCustom.postFontSizeSp,
+                                    onValueChange = { v -> draftCustom = draftCustom.copy(postFontSizeSp = v) },
                                     valueRange = 12f..19f,
                                     colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
                                 )
@@ -304,11 +359,11 @@ fun SettingsAndHubScreen(
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("正文行距增量", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                    Text("+${custom.postLineHeightExtraSp.roundToInt()}", color = colors.accentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("+${draftCustom.postLineHeightExtraSp.roundToInt()}", color = colors.accentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 Slider(
-                                    value = custom.postLineHeightExtraSp,
-                                    onValueChange = { v -> viewModel.updateCustomSettings { it.copy(postLineHeightExtraSp = v) } },
+                                    value = draftCustom.postLineHeightExtraSp,
+                                    onValueChange = { v -> draftCustom = draftCustom.copy(postLineHeightExtraSp = v) },
                                     valueRange = 0f..10f,
                                     colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
                                 )
@@ -317,50 +372,52 @@ fun SettingsAndHubScreen(
                             SettingsSwitchRow(
                                 title = "卡片风格（关闭切换极简分割线）",
                                 subtitle = "同步作用于首页、热门流与评论区",
-                                checked = prefs.layoutStyle == FeedLayoutStyle.CARD,
+                                checked = draftLayoutStyle == FeedLayoutStyle.CARD,
                                 onCheckedChange = {
-                                    viewModel.setLayoutStyle(if (it) FeedLayoutStyle.CARD else FeedLayoutStyle.DIVIDER)
+                                    draftLayoutStyle = if (it) FeedLayoutStyle.CARD else FeedLayoutStyle.DIVIDER
                                 }
                             )
                             HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
                             SettingsNavRow(
                                 title = "头像形状",
-                                subtitle = if (custom.avatarShapeSquare) "圆角方形 (8dp)" else "标准圆形",
+                                subtitle = if (draftCustom.avatarShapeSquare) "圆角方形 (8dp)" else "标准圆形",
                                 onClick = {
-                                    viewModel.updateCustomSettings { it.copy(avatarShapeSquare = !it.avatarShapeSquare) }
+                                    draftCustom = draftCustom.copy(avatarShapeSquare = !draftCustom.avatarShapeSquare)
                                 }
                             )
                             HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
                             SettingsSwitchRow(
                                 title = "显示底部互动按钮",
                                 subtitle = "微博正文下方显示转发、评论、点赞操作栏",
-                                checked = custom.showActionButtons,
-                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(showActionButtons = v) } }
+                                checked = draftCustom.showActionButtons,
+                                onCheckedChange = { v -> draftCustom = draftCustom.copy(showActionButtons = v) }
                             )
                             HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
                             SettingsSwitchRow(
                                 title = "同时显示收藏按钮",
                                 subtitle = "在互动栏右侧显示快捷收藏图标",
-                                checked = custom.showBookmarkButton,
-                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(showBookmarkButton = v) } }
+                                checked = draftCustom.showBookmarkButton,
+                                onCheckedChange = { v -> draftCustom = draftCustom.copy(showBookmarkButton = v) }
                             )
                             HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
                             SettingsSwitchRow(
                                 title = "昵称跟随主题色",
                                 subtitle = "使用当前 Material You 强调色高亮博主昵称",
-                                checked = custom.nameFollowAccent,
-                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(nameFollowAccent = v) } }
+                                checked = draftCustom.nameFollowAccent,
+                                onCheckedChange = { v -> draftCustom = draftCustom.copy(nameFollowAccent = v) }
                             )
                             HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
                             SettingsSwitchRow(
                                 title = "正文与头像左侧对齐留白",
                                 subtitle = "正文与媒体区缩进至昵称左缘，提升视觉对齐感",
-                                checked = custom.leftIndentBody,
-                                onCheckedChange = { v -> viewModel.updateCustomSettings { it.copy(leftIndentBody = v) } }
+                                checked = draftCustom.leftIndentBody,
+                                onCheckedChange = { v -> draftCustom = draftCustom.copy(leftIndentBody = v) }
                             )
                         }
                     }
+                }
 
+                "nightMode" -> {
                     item {
                         SettingsSectionCard(title = "夜间模式") {
                             SettingsSwitchRow(
