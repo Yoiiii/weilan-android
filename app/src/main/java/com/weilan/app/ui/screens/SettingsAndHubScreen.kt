@@ -52,9 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +78,7 @@ import com.weilan.app.ui.WeilanUiState
 import com.weilan.app.ui.WeilanViewModel
 import com.weilan.app.ui.components.GradientAvatar
 import com.weilan.app.ui.components.WeiboPostCard
+import com.weilan.app.ui.components.captureGlassBackdrop
 import com.weilan.app.ui.theme.FeedLayoutStyle
 import com.weilan.app.ui.theme.LocalWeilanColors
 import com.weilan.app.ui.theme.LocalWeilanPrefs
@@ -249,6 +254,7 @@ fun SettingsAndHubScreen(
                                         draftCustom = draftCustom.copy(
                                             dockIconStyle = def.dockIconStyle,
                                             dockMaterial = def.dockMaterial,
+                                            dockOpacity = def.dockOpacity,
                                             dockRefractionStrength = def.dockRefractionStrength,
                                             dockRefractionWidthDp = def.dockRefractionWidthDp,
                                             dockDispersion = def.dockDispersion,
@@ -277,6 +283,7 @@ fun SettingsAndHubScreen(
                                             cur.copy(
                                                 dockIconStyle = draftCustom.dockIconStyle,
                                                 dockMaterial = draftCustom.dockMaterial,
+                                                dockOpacity = draftCustom.dockOpacity,
                                                 dockRefractionStrength = draftCustom.dockRefractionStrength,
                                                 dockRefractionWidthDp = draftCustom.dockRefractionWidthDp,
                                                 dockDispersion = draftCustom.dockDispersion,
@@ -391,58 +398,81 @@ fun SettingsAndHubScreen(
             HorizontalDivider(thickness = 0.7.dp, color = colors.border)
         }
 
-        // Pinned Real FloatingPillDock Live Preview Stage for Dock Customization
+        // Pinned Real FloatingPillDock Live Preview Stage (captures real underlying text & media for true AGSL refraction)
         if (page == "dockStyle") {
             var previewTab by remember { mutableStateOf(MainTab.HOME) }
+            val previewBackdropLayer = rememberGraphicsLayer()
+            var previewBackdropOrigin by remember { mutableStateOf(Offset.Zero) }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(132.dp)
-                    .background(
-                        Brush.linearGradient(
-                            colors = if (prefs.isDark) {
-                                listOf(Color(0xFF0F172A), Color(0xFF1E1B4B), Color(0xFF0C4A6E))
-                            } else {
-                                listOf(Color(0xFFE0F2FE), Color(0xFFFCE7F3), Color(0xFFFEF3C7))
-                            }
-                        )
-                    )
-                    .padding(horizontal = 18.dp),
+                    .height(142.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Mock colorful feed strips behind Dock so frosted/liquid glass refraction is crystal clear
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                // Captured high-contrast mini feed content behind Dock so real optical refraction & dispersion are immediately visible
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { previewBackdropOrigin = it.positionInRoot() }
+                        .captureGlassBackdrop(previewBackdropLayer)
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (prefs.isDark) {
+                                    listOf(Color(0xFF0B1120), Color(0xFF1E1B4B), Color(0xFF0F2942))
+                                } else {
+                                    listOf(Color(0xFFE0F2FE), Color(0xFFFCE7F3), Color(0xFFFEF3C7))
+                                }
+                            )
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(78.dp)
-                            .clip(WeilanRadius.CardShape)
-                            .background(colors.accent.copy(alpha = 0.35f))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1.3f)
-                            .height(78.dp)
-                            .clip(WeilanRadius.CardShape)
-                            .background(Color(0xFF38BDF8).copy(alpha = 0.35f))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(0.9f)
-                            .height(78.dp)
-                            .clip(WeilanRadius.CardShape)
-                            .background(Color(0xFFA855F7).copy(alpha = 0.35f))
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accent)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("微澜液态玻璃实时折射预览", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                Text("#LiquidGlass# 观察边缘折射畸变、色散与透明度", color = colors.accentText, fontSize = 11.5.sp)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .clip(WeilanRadius.InnerShape)
+                                    .background(Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFFFB923C))))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .clip(WeilanRadius.InnerShape)
+                                    .background(Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF38BDF8))))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .clip(WeilanRadius.InnerShape)
+                                    .background(Brush.linearGradient(listOf(Color(0xFF7C3AED), Color(0xFFE879F9))))
+                            )
+                        }
+                    }
                 }
 
                 FloatingPillDock(
                     currentTab = previewTab,
                     hasUnreadInbox = true,
                     settings = draftCustom,
-                    onSelectTab = { previewTab = it }
+                    backdropLayer = previewBackdropLayer,
+                    backdropOriginInRoot = previewBackdropOrigin,
+                    onSelectTab = { previewTab = it },
+                    modifier = Modifier.padding(horizontal = 18.dp)
                 )
             }
             HorizontalDivider(thickness = 0.7.dp, color = colors.border)
@@ -665,29 +695,13 @@ fun SettingsAndHubScreen(
                     }
 
                     item {
-                        SettingsSectionCard(title = "玻璃折射、色散与光影") {
+                        SettingsSectionCard(title = "透明度与光影") {
                             SettingsSliderRow(
-                                title = "边缘折射强度",
-                                valueLabel = "${(draftCustom.dockRefractionStrength * 100).roundToInt()}%",
-                                value = draftCustom.dockRefractionStrength,
+                                title = "底栏不透明度",
+                                valueLabel = "${(draftCustom.dockOpacity * 100).roundToInt()}%",
+                                value = draftCustom.dockOpacity,
                                 valueRange = 0f..1f,
-                                onValueChange = { draftCustom = draftCustom.copy(dockRefractionStrength = it) }
-                            )
-                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
-                            SettingsSliderRow(
-                                title = "折射边缘宽度",
-                                valueLabel = "${"%.1f".format(draftCustom.dockRefractionWidthDp)} dp",
-                                value = draftCustom.dockRefractionWidthDp,
-                                valueRange = 0.5f..4.0f,
-                                onValueChange = { draftCustom = draftCustom.copy(dockRefractionWidthDp = it) }
-                            )
-                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
-                            SettingsSliderRow(
-                                title = "色散强度",
-                                valueLabel = "${(draftCustom.dockDispersion * 100).roundToInt()}%",
-                                value = draftCustom.dockDispersion,
-                                valueRange = 0f..1f,
-                                onValueChange = { draftCustom = draftCustom.copy(dockDispersion = it) }
+                                onValueChange = { draftCustom = draftCustom.copy(dockOpacity = it) }
                             )
                             HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
                             SettingsSliderRow(
@@ -705,6 +719,36 @@ fun SettingsAndHubScreen(
                                 valueRange = 0f..1f,
                                 onValueChange = { draftCustom = draftCustom.copy(dockShadow = it) }
                             )
+                        }
+                    }
+
+                    if (draftCustom.dockMaterial == "liquid") {
+                        item {
+                            SettingsSectionCard(title = "液态玻璃折射与色散") {
+                                SettingsSliderRow(
+                                    title = "边缘折射强度",
+                                    valueLabel = "${(draftCustom.dockRefractionStrength * 100).roundToInt()}%",
+                                    value = draftCustom.dockRefractionStrength,
+                                    valueRange = 0f..1f,
+                                    onValueChange = { draftCustom = draftCustom.copy(dockRefractionStrength = it) }
+                                )
+                                HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                                SettingsSliderRow(
+                                    title = "折射边缘宽度",
+                                    valueLabel = "${"%.1f".format(draftCustom.dockRefractionWidthDp)} dp",
+                                    value = draftCustom.dockRefractionWidthDp,
+                                    valueRange = 0.5f..4.0f,
+                                    onValueChange = { draftCustom = draftCustom.copy(dockRefractionWidthDp = it) }
+                                )
+                                HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                                SettingsSliderRow(
+                                    title = "色散强度",
+                                    valueLabel = "${(draftCustom.dockDispersion * 100).roundToInt()}%",
+                                    value = draftCustom.dockDispersion,
+                                    valueRange = 0f..1f,
+                                    onValueChange = { draftCustom = draftCustom.copy(dockDispersion = it) }
+                                )
+                            }
                         }
                     }
 

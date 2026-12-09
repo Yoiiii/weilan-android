@@ -494,6 +494,29 @@ fun ProfileScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+
+                        HorizontalDivider(thickness = 0.6.dp, color = colors.divider)
+
+                        // Dock Style Shortcut
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.openSettingsPage("dockStyle") }
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Dock 栏样式", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("线性/扁平图标 · 磨砂/液态玻璃折射实时预览", color = colors.textTertiary, fontSize = 11.sp)
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = colors.textTertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
