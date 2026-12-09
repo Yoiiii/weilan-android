@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -71,14 +72,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import com.weilan.app.data.CustomAppSettings
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -264,6 +271,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
             FloatingPillDock(
                 currentTab = state.currentTab,
                 hasUnreadInbox = state.hasUnreadInbox,
+                settings = state.customSettings,
                 onSelectTab = { viewModel.selectTab(it) }
             )
         }
@@ -581,49 +589,186 @@ fun WeilanApp(viewModel: WeilanViewModel) {
 }
 
 @Composable
-private fun FloatingPillDock(
+fun FloatingPillDock(
     currentTab: MainTab,
     hasUnreadInbox: Boolean,
+    settings: CustomAppSettings = CustomAppSettings(),
     onSelectTab: (MainTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalWeilanColors.current
     val prefs = com.weilan.app.ui.theme.LocalWeilanPrefs.current
-    val glassRimBrush = Brush.verticalGradient(
-        colors = if (prefs.isDark) {
-            listOf(Color(0x2EFFFFFF), Color(0x0DFFFFFF))
+    val heightDp = settings.dockHeightDp.coerceIn(48f, 72f)
+    val radiusDp = settings.dockCornerRadiusDp.coerceIn(12f, 36f)
+    val dockShape = RoundedCornerShape(radiusDp.dp)
+
+    val refraction = settings.dockRefractionStrength.coerceIn(0f, 1f)
+    val rimWidthDp = settings.dockRefractionWidthDp.coerceIn(0.5f, 4.0f)
+    val dispersion = settings.dockDispersion.coerceIn(0f, 1f)
+    val highlight = settings.dockHighlight.coerceIn(0f, 1f)
+    val shadow = settings.dockShadow.coerceIn(0f, 1f)
+
+    val containerColor = when (settings.dockMaterial) {
+        "frosted" -> if (prefs.isDark) {
+            Color(0xFF1A1E28).copy(alpha = 0.72f)
         } else {
-            listOf(Color(0xCCFFFFFF), Color(0x180F172A))
+            Color(0xFFF8FAFC).copy(alpha = 0.76f)
         }
-    )
+        "liquid" -> if (prefs.isDark) {
+            Color(0xFF0E111A).copy(alpha = (0.50f - refraction * 0.18f).coerceIn(0.24f, 0.58f))
+        } else {
+            Color(0xFFFFFFFF).copy(alpha = (0.48f - refraction * 0.20f).coerceIn(0.20f, 0.56f))
+        }
+        else -> colors.dockBg
+    }
+
+    val borderBrush = when (settings.dockMaterial) {
+        "liquid" -> Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = (0.45f + highlight * 0.50f).coerceAtMost(0.96f)),
+                Color(0xFF38BDF8).copy(alpha = (dispersion * 0.45f).coerceIn(0f, 0.55f)),
+                Color(0xFFE879F9).copy(alpha = (dispersion * 0.35f).coerceIn(0f, 0.45f)),
+                Color.White.copy(alpha = (0.20f + refraction * 0.45f).coerceAtMost(0.75f))
+            )
+        )
+        "frosted" -> Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (prefs.isDark) 0.16f + highlight * 0.25f else 0.70f + highlight * 0.28f),
+                Color.White.copy(alpha = if (prefs.isDark) 0.05f else 0.22f)
+            )
+        )
+        else -> Brush.verticalGradient(
+            colors = if (prefs.isDark) {
+                listOf(Color.White.copy(alpha = 0.12f + highlight * 0.18f), Color(0x0DFFFFFF))
+            } else {
+                listOf(Color.White.copy(alpha = 0.65f + highlight * 0.30f), Color(0x180F172A))
+            }
+        )
+    }
+
+    val effectiveBorderWidth = when (settings.dockMaterial) {
+        "liquid" -> rimWidthDp.dp
+        "frosted" -> (0.8f + rimWidthDp * 0.25f).dp
+        else -> 1.dp
+    }
+
+    val useFilled = settings.dockIconStyle == "filled"
+    val homeIcon = if (useFilled) Icons.Rounded.Home else HtmlOutlineIcons.Home
+    val inboxIcon = if (useFilled) Icons.Rounded.Notifications else HtmlOutlineIcons.Bell
+    val hotIcon = if (useFilled) Icons.Rounded.Whatshot else HtmlOutlineIcons.Flame
+    val profileIcon = if (useFilled) Icons.Rounded.Person else HtmlOutlineIcons.User
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(60.dp),
-        shape = CircleShape,
-        color = colors.dockBg,
-        border = BorderStroke(1.dp, glassRimBrush),
-        shadowElevation = 14.dp
+            .height(heightDp.dp),
+        shape = dockShape,
+        color = containerColor,
+        border = BorderStroke(effectiveBorderWidth, borderBrush),
+        shadowElevation = (shadow * 24f).dp
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (prefs.isDark) 0.05f else 0.25f),
-                            Color.Transparent
+                .drawWithContent {
+                    val cr = CornerRadius(radiusDp.dp.toPx(), radiusDp.dp.toPx())
+                    val rimPx = rimWidthDp.dp.toPx()
+
+                    // 1. Specular top highlight & frosted / liquid glass body sheen
+                    if (settings.dockMaterial == "liquid") {
+                        // Curved liquid glass lens top reflection
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = highlight * if (prefs.isDark) 0.24f else 0.58f),
+                                    Color.White.copy(alpha = highlight * 0.06f),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = refraction * if (prefs.isDark) 0.14f else 0.26f)
+                                )
+                            ),
+                            cornerRadius = cr
                         )
-                    )
-                )
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
+                        // Chromatic dispersion inner prism edges (Cyan top-left, Magenta/Amber bottom-right)
+                        if (dispersion > 0.02f) {
+                            val dispAlpha = (dispersion * (0.28f + refraction * 0.40f)).coerceIn(0f, 0.72f)
+                            val inset = (rimPx * 0.85f).coerceAtLeast(1.5f)
+                            drawRoundRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xFF38BDF8).copy(alpha = dispAlpha),
+                                        Color.Transparent,
+                                        Color(0xFFF472B6).copy(alpha = dispAlpha * 0.9f)
+                                    ),
+                                    start = Offset(0f, 0f),
+                                    end = Offset(size.width, size.height)
+                                ),
+                                topLeft = Offset(inset, inset),
+                                size = Size(
+                                    (size.width - inset * 2f).coerceAtLeast(0f),
+                                    (size.height - inset * 2f).coerceAtLeast(0f)
+                                ),
+                                cornerRadius = cr,
+                                style = Stroke(width = (rimPx * 0.75f).coerceAtLeast(1f))
+                            )
+                        }
+                        // Inner refraction caustic edge glow
+                        if (refraction > 0.02f) {
+                            val causticInset = rimPx * 1.4f
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = refraction * if (prefs.isDark) 0.28f else 0.55f),
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = shadow * 0.12f)
+                                    )
+                                ),
+                                topLeft = Offset(causticInset, causticInset),
+                                size = Size(
+                                    (size.width - causticInset * 2f).coerceAtLeast(0f),
+                                    (size.height - causticInset * 2f).coerceAtLeast(0f)
+                                ),
+                                cornerRadius = cr,
+                                style = Stroke(width = (rimPx * 0.55f).coerceAtLeast(1f))
+                            )
+                        }
+                    } else if (settings.dockMaterial == "frosted") {
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = highlight * if (prefs.isDark) 0.12f else 0.42f),
+                                    Color.White.copy(alpha = if (prefs.isDark) 0.03f else 0.16f),
+                                    Color.Black.copy(alpha = shadow * 0.06f)
+                                )
+                            ),
+                            cornerRadius = cr
+                        )
+                    } else {
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = highlight * if (prefs.isDark) 0.08f else 0.30f),
+                                    Color.Transparent
+                                )
+                            ),
+                            cornerRadius = cr
+                        )
+                    }
+
+                    drawContent()
+                }
         ) {
-            DockNavItem(HtmlOutlineIcons.Home, "首页", currentTab == MainTab.HOME, false) { onSelectTab(MainTab.HOME) }
-            DockNavItem(HtmlOutlineIcons.Bell, "消息", currentTab == MainTab.INBOX, hasUnreadInbox) { onSelectTab(MainTab.INBOX) }
-            DockNavItem(HtmlOutlineIcons.Flame, "热门", currentTab == MainTab.DISCOVER, false) { onSelectTab(MainTab.DISCOVER) }
-            DockNavItem(HtmlOutlineIcons.User, "我的", currentTab == MainTab.PROFILE, false) { onSelectTab(MainTab.PROFILE) }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DockNavItem(homeIcon, "首页", currentTab == MainTab.HOME, false) { onSelectTab(MainTab.HOME) }
+                DockNavItem(inboxIcon, "消息", currentTab == MainTab.INBOX, hasUnreadInbox) { onSelectTab(MainTab.INBOX) }
+                DockNavItem(hotIcon, "热门", currentTab == MainTab.DISCOVER, false) { onSelectTab(MainTab.DISCOVER) }
+                DockNavItem(profileIcon, "我的", currentTab == MainTab.PROFILE, false) { onSelectTab(MainTab.PROFILE) }
+            }
         }
     }
 }

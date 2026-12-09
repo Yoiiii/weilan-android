@@ -3,6 +3,7 @@ package com.weilan.app.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -59,10 +61,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.weilan.app.BuildConfig
+import com.weilan.app.data.CustomAppSettings
 import com.weilan.app.data.VerifiedBadgeType
 import com.weilan.app.data.WeiboPost
 import com.weilan.app.data.formatEpochRelativeTime
+import com.weilan.app.ui.FloatingPillDock
+import com.weilan.app.ui.MainTab
 import com.weilan.app.ui.WeilanUiState
 import com.weilan.app.ui.WeilanViewModel
 import com.weilan.app.ui.components.GradientAvatar
@@ -90,13 +97,50 @@ fun SettingsAndHubScreen(
     var showCustomTailDialog by remember { mutableStateOf(false) }
     var scanInputText by remember { mutableStateOf("") }
 
-    // Draft state for "appearance" page: only applied & persisted when user clicks "保存"
+    // Draft state for "appearance" & "dockStyle": only applied & persisted when user clicks "保存"
     var draftCustom by remember(page, state.customSettings) { mutableStateOf(state.customSettings) }
     var draftLayoutStyle by remember(page, prefs.layoutStyle) { mutableStateOf(prefs.layoutStyle) }
+
+    fun handleScanResult(rawInput: String) {
+        val raw = rawInput.trim()
+        if (raw.isEmpty()) {
+            viewModel.showToast("未识别到有效内容")
+            return
+        }
+        val uidMatch = Regex("weibo\\.(?:com|cn)/(?:u|profile)/(\\d+)").find(raw)
+        when {
+            uidMatch != null -> {
+                val uid = uidMatch.groupValues[1]
+                viewModel.closeAllSettings()
+                viewModel.openUserProfile(uid)
+            }
+            raw.all { it.isDigit() } -> {
+                viewModel.closeAllSettings()
+                viewModel.openUserProfile(raw)
+            }
+            raw.startsWith("http://") || raw.startsWith("https://") -> {
+                viewModel.openInAppWeb(raw, "扫码直达")
+            }
+            else -> {
+                viewModel.closeAllSettings()
+                viewModel.openSearchOverlay()
+                viewModel.executeSearch(raw)
+            }
+        }
+    }
+
+    val qrScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents
+        if (!contents.isNullOrBlank()) {
+            scanInputText = contents
+            handleScanResult(contents)
+        }
+    }
 
     val pageTitle = when (page) {
         "main" -> "设置中心"
         "appearance" -> "外观与微博样式"
+        "dockStyle" -> "Dock 栏样式"
         "nightMode" -> "夜间模式"
         "reading" -> "阅读与交互"
         "media" -> "媒体与省流"
@@ -191,6 +235,71 @@ fun SettingsAndHubScreen(
                             )
                         }
                     }
+                    "dockStyle" -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.surface2)
+                                    .clickable {
+                                        val def = CustomAppSettings()
+                                        draftCustom = draftCustom.copy(
+                                            dockIconStyle = def.dockIconStyle,
+                                            dockMaterial = def.dockMaterial,
+                                            dockRefractionStrength = def.dockRefractionStrength,
+                                            dockRefractionWidthDp = def.dockRefractionWidthDp,
+                                            dockDispersion = def.dockDispersion,
+                                            dockHighlight = def.dockHighlight,
+                                            dockShadow = def.dockShadow,
+                                            dockHeightDp = def.dockHeightDp,
+                                            dockCornerRadiusDp = def.dockCornerRadiusDp
+                                        )
+                                        viewModel.showToast("已恢复默认预览，点击保存生效")
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "恢复默认",
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.accent)
+                                    .clickable {
+                                        viewModel.updateCustomSettings { cur ->
+                                            cur.copy(
+                                                dockIconStyle = draftCustom.dockIconStyle,
+                                                dockMaterial = draftCustom.dockMaterial,
+                                                dockRefractionStrength = draftCustom.dockRefractionStrength,
+                                                dockRefractionWidthDp = draftCustom.dockRefractionWidthDp,
+                                                dockDispersion = draftCustom.dockDispersion,
+                                                dockHighlight = draftCustom.dockHighlight,
+                                                dockShadow = draftCustom.dockShadow,
+                                                dockHeightDp = draftCustom.dockHeightDp,
+                                                dockCornerRadiusDp = draftCustom.dockCornerRadiusDp
+                                            )
+                                        }
+                                        viewModel.showToast("Dock 栏样式已保存")
+                                        viewModel.closeSettingsPage()
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "保存",
+                                    color = colors.accentOn,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
                     "hub:history" -> if (state.browseHistory.isNotEmpty()) {
                         Text(
                             text = "清空",
@@ -282,11 +391,73 @@ fun SettingsAndHubScreen(
             HorizontalDivider(thickness = 0.7.dp, color = colors.border)
         }
 
-        // Page Body
+        // Pinned Real FloatingPillDock Live Preview Stage for Dock Customization
+        if (page == "dockStyle") {
+            var previewTab by remember { mutableStateOf(MainTab.HOME) }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(132.dp)
+                    .background(
+                        Brush.linearGradient(
+                            colors = if (prefs.isDark) {
+                                listOf(Color(0xFF0F172A), Color(0xFF1E1B4B), Color(0xFF0C4A6E))
+                            } else {
+                                listOf(Color(0xFFE0F2FE), Color(0xFFFCE7F3), Color(0xFFFEF3C7))
+                            }
+                        )
+                    )
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Mock colorful feed strips behind Dock so frosted/liquid glass refraction is crystal clear
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(78.dp)
+                            .clip(WeilanRadius.CardShape)
+                            .background(colors.accent.copy(alpha = 0.35f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .height(78.dp)
+                            .clip(WeilanRadius.CardShape)
+                            .background(Color(0xFF38BDF8).copy(alpha = 0.35f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .height(78.dp)
+                            .clip(WeilanRadius.CardShape)
+                            .background(Color(0xFFA855F7).copy(alpha = 0.35f))
+                    )
+                }
+
+                FloatingPillDock(
+                    currentTab = previewTab,
+                    hasUnreadInbox = true,
+                    settings = draftCustom,
+                    onSelectTab = { previewTab = it }
+                )
+            }
+            HorizontalDivider(thickness = 0.7.dp, color = colors.border)
+        }
+
+        // Page Body (Feed-like hub pages use exact HomeScreen spacing with zero double padding!)
+        val isFeedStyleListPage = page == "hub:favorites" || page == "hub:history"
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 42.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = if (isFeedStyleListPage) {
+                PaddingValues(top = 8.dp, bottom = 42.dp)
+            } else {
+                PaddingValues(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 42.dp)
+            },
+            verticalArrangement = if (isFeedStyleListPage) Arrangement.Top else Arrangement.spacedBy(12.dp)
         ) {
             when (page) {
                 "main" -> {
@@ -296,6 +467,12 @@ fun SettingsAndHubScreen(
                                 title = "外观与微博样式",
                                 subtitle = "实时预览 · 字号行距 · 卡片/极简流 · 头像与元素",
                                 onClick = { viewModel.openSettingsPage("appearance") }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsNavRow(
+                                title = "Dock 栏样式",
+                                subtitle = "线性/扁平图标 · 磨砂/液态玻璃 · 折射/色散/光影/高度圆角",
+                                onClick = { viewModel.openSettingsPage("dockStyle") }
                             )
                             HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
                             SettingsNavRow(
@@ -412,6 +589,141 @@ fun SettingsAndHubScreen(
                                 subtitle = "正文与媒体区缩进至昵称左缘，提升视觉对齐感",
                                 checked = draftCustom.leftIndentBody,
                                 onCheckedChange = { v -> draftCustom = draftCustom.copy(leftIndentBody = v) }
+                            )
+                        }
+                    }
+                }
+
+                "dockStyle" -> {
+                    item {
+                        SettingsSectionCard(title = "图标与材质风格") {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("图标风格", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(WeilanRadius.InnerShape)
+                                        .background(colors.surface2)
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    listOf("outline" to "线性图标", "filled" to "扁平图标").forEach { (id, label) ->
+                                        val selected = draftCustom.dockIconStyle == id
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(WeilanRadius.TagShape)
+                                                .background(if (selected) colors.surface else Color.Transparent)
+                                                .clickable { draftCustom = draftCustom.copy(dockIconStyle = id) }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                color = if (selected) colors.textPrimary else colors.textSecondary,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text("Dock 材质", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(WeilanRadius.InnerShape)
+                                        .background(colors.surface2)
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    listOf("classic" to "经典悬浮", "frosted" to "磨砂玻璃", "liquid" to "液态玻璃").forEach { (id, label) ->
+                                        val selected = draftCustom.dockMaterial == id
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(WeilanRadius.TagShape)
+                                                .background(if (selected) colors.surface else Color.Transparent)
+                                                .clickable { draftCustom = draftCustom.copy(dockMaterial = id) }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                color = if (selected) colors.textPrimary else colors.textSecondary,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        SettingsSectionCard(title = "玻璃折射、色散与光影") {
+                            SettingsSliderRow(
+                                title = "边缘折射强度",
+                                valueLabel = "${(draftCustom.dockRefractionStrength * 100).roundToInt()}%",
+                                value = draftCustom.dockRefractionStrength,
+                                valueRange = 0f..1f,
+                                onValueChange = { draftCustom = draftCustom.copy(dockRefractionStrength = it) }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSliderRow(
+                                title = "折射边缘宽度",
+                                valueLabel = "${"%.1f".format(draftCustom.dockRefractionWidthDp)} dp",
+                                value = draftCustom.dockRefractionWidthDp,
+                                valueRange = 0.5f..4.0f,
+                                onValueChange = { draftCustom = draftCustom.copy(dockRefractionWidthDp = it) }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSliderRow(
+                                title = "色散强度",
+                                valueLabel = "${(draftCustom.dockDispersion * 100).roundToInt()}%",
+                                value = draftCustom.dockDispersion,
+                                valueRange = 0f..1f,
+                                onValueChange = { draftCustom = draftCustom.copy(dockDispersion = it) }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSliderRow(
+                                title = "高光强度",
+                                valueLabel = "${(draftCustom.dockHighlight * 100).roundToInt()}%",
+                                value = draftCustom.dockHighlight,
+                                valueRange = 0f..1f,
+                                onValueChange = { draftCustom = draftCustom.copy(dockHighlight = it) }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSliderRow(
+                                title = "阴影强度",
+                                valueLabel = "${(draftCustom.dockShadow * 100).roundToInt()}%",
+                                value = draftCustom.dockShadow,
+                                valueRange = 0f..1f,
+                                onValueChange = { draftCustom = draftCustom.copy(dockShadow = it) }
+                            )
+                        }
+                    }
+
+                    item {
+                        SettingsSectionCard(title = "尺寸与圆角") {
+                            SettingsSliderRow(
+                                title = "Dock 高度",
+                                valueLabel = "${draftCustom.dockHeightDp.roundToInt()} dp",
+                                value = draftCustom.dockHeightDp,
+                                valueRange = 48f..72f,
+                                onValueChange = { draftCustom = draftCustom.copy(dockHeightDp = it) }
+                            )
+                            HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
+                            SettingsSliderRow(
+                                title = "Dock 圆角",
+                                valueLabel = "${draftCustom.dockCornerRadiusDp.roundToInt()} dp",
+                                value = draftCustom.dockCornerRadiusDp,
+                                valueRange = 12f..36f,
+                                onValueChange = { draftCustom = draftCustom.copy(dockCornerRadiusDp = it) }
                             )
                         }
                     }
@@ -856,45 +1168,62 @@ fun SettingsAndHubScreen(
                 }
 
                 "hub:history" -> {
+                    val isCard = prefs.layoutStyle == FeedLayoutStyle.CARD
                     if (state.browseHistory.isEmpty()) {
                         item {
-                            EmptyHubPlaceholder("暂无浏览历史", "打开任意微博详情页后会自动记录本地浏览足迹")
+                            Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                                EmptyHubPlaceholder("暂无浏览历史", "打开任意微博详情页后会自动记录本地浏览足迹")
+                            }
                         }
                     } else {
                         items(state.browseHistory, key = { "hist_${it.postId}_${it.viewedAtEpoch}" }) { item ->
-                            Surface(
-                                shape = WeilanRadius.CardShape,
-                                color = colors.surface,
-                                border = BorderStroke(1.dp, colors.border),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (state.findPostById(item.postId) != null) {
-                                            viewModel.closeAllSettings()
-                                            viewModel.openDetail(item.postId)
-                                        } else {
-                                            viewModel.openInAppWeb("https://m.weibo.cn/detail/${item.rawMid}", "${item.author}的微博")
-                                        }
-                                    }
-                            ) {
+                            val rowBody: @Composable () -> Unit = {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (state.findPostById(item.postId) != null) {
+                                                viewModel.closeAllSettings()
+                                                viewModel.openDetail(item.postId)
+                                            } else {
+                                                viewModel.openInAppWeb("https://m.weibo.cn/detail/${item.rawMid}", "${item.author}的微博")
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(item.author, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(item.author, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                                         Text(formatEpochRelativeTime(item.viewedAtEpoch, "刚刚"), color = colors.textTertiary, fontSize = 11.sp)
                                     }
                                     Text(
                                         text = item.snippet,
                                         color = colors.textSecondary,
-                                        fontSize = 12.5.sp,
+                                        fontSize = prefs.effectiveBodySize,
+                                        lineHeight = prefs.effectiveLineHeight,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                            }
+                            if (isCard) {
+                                Surface(
+                                    shape = WeilanRadius.CardShape,
+                                    color = colors.surface,
+                                    border = BorderStroke(1.dp, colors.border),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = WeilanRadius.CardHorizontalMargin, vertical = 4.dp)
+                                ) {
+                                    rowBody()
+                                }
+                            } else {
+                                Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
+                                    rowBody()
+                                    HorizontalDivider(thickness = 0.7.dp, color = colors.divider)
                                 }
                             }
                         }
@@ -928,12 +1257,48 @@ fun SettingsAndHubScreen(
                                         modifier = Modifier.size(44.dp)
                                     )
                                 }
-                                Text("链接直达 / 微博码解析", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text("相机扫一扫", color = colors.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "粘贴微博主页链接、微博正文链接或 UID，立即在微澜内打开",
+                                    "扫描微博个人二维码、微博链接二维码或任意条码",
                                     color = colors.textTertiary,
                                     fontSize = 12.sp
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(WeilanRadius.PillShape)
+                                        .background(colors.accent)
+                                        .clickable {
+                                            val opts = ScanOptions().apply {
+                                                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                                setPrompt("将微博二维码放入取景框内自动识别")
+                                                setBeepEnabled(false)
+                                                setBarcodeImageEnabled(false)
+                                                setOrientationLocked(false)
+                                            }
+                                            qrScannerLauncher.launch(opts)
+                                        }
+                                        .padding(vertical = 11.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("开启相机扫码", color = colors.accentOn, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Surface(
+                            shape = WeilanRadius.CardShape,
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("或手动粘贴链接 / UID 直达", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 BasicTextField(
                                     value = scanInputText,
                                     onValueChange = { scanInputText = it },
@@ -956,29 +1321,12 @@ fun SettingsAndHubScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(WeilanRadius.PillShape)
-                                        .background(colors.accent)
-                                        .clickable {
-                                            val raw = scanInputText.trim()
-                                            when {
-                                                raw.isEmpty() -> viewModel.showToast("请先输入或粘贴微博链接 / UID")
-                                                raw.all { it.isDigit() } -> {
-                                                    viewModel.closeAllSettings()
-                                                    viewModel.openUserProfile(raw)
-                                                }
-                                                raw.startsWith("http") -> {
-                                                    viewModel.openInAppWeb(raw, "扫码直达")
-                                                }
-                                                else -> {
-                                                    viewModel.closeAllSettings()
-                                                    viewModel.openSearchOverlay()
-                                                    viewModel.executeSearch(raw)
-                                                }
-                                            }
-                                        }
+                                        .background(colors.surface2)
+                                        .clickable { handleScanResult(scanInputText) }
                                         .padding(vertical = 10.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("立即识别打开", color = colors.accentOn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("识别打开", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -1318,6 +1666,29 @@ private fun SettingsSwitchRow(
                 uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = colors.surface2
             )
+        )
+    }
+}
+
+@Composable
+private fun SettingsSliderRow(
+    title: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    val colors = LocalWeilanColors.current
+    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(title, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(valueLabel, color = colors.accentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
         )
     }
 }

@@ -78,7 +78,17 @@ data class CustomAppSettings(
     val language: String = "跟随系统",
     val useInAppBrowser: Boolean = true,
     val customTail: String = "Weilan Android",
-    val hotChannels: List<String> = DEFAULT_HOT_CHANNELS
+    val hotChannels: List<String> = DEFAULT_HOT_CHANNELS,
+    // Dock 栏深度自定义 (经典 / 磨砂玻璃 / 液态玻璃 + 光学与几何参数)
+    val dockIconStyle: String = "outline", // outline (线性图标) | filled (扁平实心图标)
+    val dockMaterial: String = "classic",  // classic (经典悬浮) | frosted (磨砂玻璃) | liquid (液态玻璃)
+    val dockRefractionStrength: Float = 0.65f, // 边缘折射强度 0f..1f
+    val dockRefractionWidthDp: Float = 1.6f,   // 折射边缘宽度 0.5f..4.0f dp
+    val dockDispersion: Float = 0.45f,         // RGB 色散强度 0f..1f
+    val dockHighlight: Float = 0.70f,          // 顶部高光强度 0f..1f
+    val dockShadow: Float = 0.55f,             // 底部阴影强度 0f..1f
+    val dockHeightDp: Float = 60f,             // Dock 高度 48f..72f dp
+    val dockCornerRadiusDp: Float = 30f        // Dock 圆角 12f..36f dp
 )
 
 val DEFAULT_HOT_CHANNELS = listOf("推荐", "视频", "数码", "体育", "萌宠", "财经")

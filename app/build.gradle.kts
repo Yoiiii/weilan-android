@@ -15,8 +15,8 @@ android {
         applicationId = "com.weilan.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 45
-        versionName = "0.9.27"
+        versionCode = 46
+        versionName = "0.9.28"
     }
 
     val keystorePropsFile = rootProject.file("keystore.properties")
@@ -96,6 +96,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
     implementation(libs.androidx.datastore.preferences)
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     debugImplementation(libs.androidx.ui.tooling)
 }
