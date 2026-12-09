@@ -152,7 +152,8 @@ fun DiscoverScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                    .height(56.dp)
+                    .padding(start = 10.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
