@@ -214,7 +214,8 @@ fun HomeScreen(
                 }
             }
             HorizontalDivider(thickness = 0.7.dp, color = colors.border)
-            if (state.isRefreshingFeed && state.isLoggedIn) {
+            // 仅在非下拉手势触发的静默刷新（如冷启动同步、双击底栏刷新）时显示顶部条形进度条
+            if (state.isRefreshingFeed && !state.isPullRefreshingFeed && state.isLoggedIn) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -304,8 +305,8 @@ fun HomeScreen(
         }
 
         PullToRefreshBox(
-            isRefreshing = state.isRefreshingFeed,
-            onRefresh = { viewModel.refreshTimeline() },
+            isRefreshing = state.isPullRefreshingFeed,
+            onRefresh = { viewModel.refreshTimeline(fromPullGesture = true) },
             modifier = Modifier.fillMaxSize()
         ) {
             LazyColumn(

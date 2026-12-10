@@ -82,6 +82,7 @@ data class WeilanUiState(
     val hotFeedPosts: List<WeiboPost> = emptyList(),
     val hotFeedPage: Int = 1,
     val isRefreshingHotFeed: Boolean = false,
+    val isPullRefreshingHotFeed: Boolean = false,
     val isLoadingMoreHotFeed: Boolean = false,
     val searchOverlayOpen: Boolean = false,
     val activeSettingsPage: String? = null,
@@ -100,6 +101,7 @@ data class WeilanUiState(
     val lastReadDividerBeforePostId: Long? = null,
     val nextMaxId: String? = null,
     val isRefreshingFeed: Boolean = false,
+    val isPullRefreshingFeed: Boolean = false,
     val isLoadingMore: Boolean = false,
     val loadMoreFailed: Boolean = false,
     val isRefreshingHot: Boolean = false,
@@ -442,14 +444,26 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- Real Timeline, Hot Search & Search ---
-    fun refreshTimeline(isColdStart: Boolean = false) {
+    fun refreshTimeline(isColdStart: Boolean = false, fromPullGesture: Boolean = false) {
         val session = _uiState.value.session
         if (!session.isLoggedIn) {
-            _uiState.update { it.copy(isRefreshingFeed = false, toastMessage = if (isColdStart) null else "请先登录微博账号") }
+            _uiState.update {
+                it.copy(
+                    isRefreshingFeed = false,
+                    isPullRefreshingFeed = false,
+                    toastMessage = if (isColdStart) null else "请先登录微博账号"
+                )
+            }
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshingFeed = true, loadMoreFailed = false) }
+            _uiState.update {
+                it.copy(
+                    isRefreshingFeed = true,
+                    isPullRefreshingFeed = fromPullGesture,
+                    loadMoreFailed = false
+                )
+            }
             val res = api.fetchFriendsTimeline(session.cookie, session.xsrfToken)
             res.onSuccess { data ->
                 var newSeenIdsToPersist: Set<String>? = null
@@ -512,6 +526,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                         homeScrollToTopSignal = if (newCount != 0 || !hasOverlap) s.homeScrollToTopSignal + 1 else s.homeScrollToTopSignal,
                         nextMaxId = resolvedNextMaxId,
                         isRefreshingFeed = false,
+                        isPullRefreshingFeed = false,
                         loadMoreFailed = false,
                         toastMessage = toast
                     )
@@ -520,7 +535,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                 postsToCache?.let { feedCacheRepo.save(it, nextMaxIdToCache) }
             }.onFailure { err ->
                 _uiState.update {
-                    it.copy(isRefreshingFeed = false, toastMessage = err.message ?: "刷新失败")
+                    it.copy(isRefreshingFeed = false, isPullRefreshingFeed = false, toastMessage = err.message ?: "刷新失败")
                 }
             }
         }
@@ -1540,10 +1555,17 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         refreshHotFeed(silent = false)
     }
 
-    fun refreshHotFeed(silent: Boolean = false) {
+    fun refreshHotFeed(silent: Boolean = false, fromPullGesture: Boolean = false) {
         val state = _uiState.value
         viewModelScope.launch {
-            if (!silent) _uiState.update { it.copy(isRefreshingHotFeed = true) }
+            if (!silent) {
+                _uiState.update {
+                    it.copy(
+                        isRefreshingHotFeed = true,
+                        isPullRefreshingHotFeed = fromPullGesture
+                    )
+                }
+            }
             val res = api.fetchHotChannelFeed(
                 channel = state.activeHotChannel,
                 cookie = state.session.cookie,
@@ -1555,13 +1577,15 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         hotFeedPosts = list,
                         hotFeedPage = 1,
-                        isRefreshingHotFeed = false
+                        isRefreshingHotFeed = false,
+                        isPullRefreshingHotFeed = false
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
                         isRefreshingHotFeed = false,
+                        isPullRefreshingHotFeed = false,
                         toastMessage = if (silent) it.toastMessage else (err.message ?: "热门内容加载失败")
                     )
                 }

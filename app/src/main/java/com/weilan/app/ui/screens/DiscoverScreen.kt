@@ -227,7 +227,8 @@ fun DiscoverScreen(
                 }
             }
             HorizontalDivider(thickness = 0.7.dp, color = colors.border)
-            if (state.isRefreshingHotFeed) {
+            // 下拉刷新时仅保留圆形旋转 Loading，非手势静默刷新（如切频道）才显示顶部条形进度条
+            if (state.isRefreshingHotFeed && !state.isPullRefreshingHotFeed) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(2.dp),
                     color = colors.accent,
@@ -238,8 +239,8 @@ fun DiscoverScreen(
 
         // Algorithmic Hot Feed Body
         PullToRefreshBox(
-            isRefreshing = state.isRefreshingHotFeed,
-            onRefresh = { viewModel.refreshHotFeed(silent = false) },
+            isRefreshing = state.isPullRefreshingHotFeed,
+            onRefresh = { viewModel.refreshHotFeed(silent = false, fromPullGesture = true) },
             modifier = Modifier.fillMaxSize()
         ) {
             if (posts.isEmpty() && state.isRefreshingHotFeed) {
