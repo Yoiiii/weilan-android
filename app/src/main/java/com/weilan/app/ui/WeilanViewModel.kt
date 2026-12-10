@@ -844,6 +844,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
             avatarChar = cleanAuthor.firstOrNull()?.toString() ?: "微",
             avatarStart = Color(0xFF0EA5E9),
             avatarEnd = Color(0xFF6366F1),
+            avatarUrl = quote.avatarUrl,
             verified = false,
             time = quote.time,
             createdAtEpoch = quote.createdAtEpoch,

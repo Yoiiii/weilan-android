@@ -87,7 +87,7 @@ import com.weilan.app.ui.theme.LocalWeilanColors
 import com.weilan.app.ui.theme.LocalWeilanPrefs
 import com.weilan.app.ui.theme.WeilanRadius
 
-private val TOPIC_OR_MENTION_REGEX = Regex("(#[^#]+#|@[^\\s]+)")
+private val TOPIC_OR_MENTION_REGEX = Regex("(#[^#\\n]{1,40}#|@[\\u4e00-\\u9fa5A-Za-z0-9_\\-]{1,30})")
 private val RAW_URL_REGEX = Regex("https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+")
 
 val LocalOpenInAppUrl = staticCompositionLocalOf<(String, String) -> Unit> { { _, _ -> } }

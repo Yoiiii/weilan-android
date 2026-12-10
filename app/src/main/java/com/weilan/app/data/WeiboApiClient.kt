@@ -975,6 +975,7 @@ class WeiboApiClient {
         val quote = retweet?.let { rt ->
             val rtUser = rt.obj("user")
             val rtAuthor = rtUser?.str("screen_name") ?: "原博主"
+            val rtAvatarUrl = resolveAvatarUrl(rtUser).ifBlank { null }
             val rtUid = rtUser?.str("id") ?: rtUser?.long("id")?.toString().orEmpty()
             val rtMid = rt.str("id") ?: rt.str("mid").orEmpty()
             val rtRawHtml = rt.str("text") ?: rt.str("raw_text").orEmpty()
@@ -986,6 +987,7 @@ class WeiboApiClient {
                 rawMid = rtMid,
                 authorUid = rtUid,
                 author = "@$rtAuthor",
+                avatarUrl = rtAvatarUrl,
                 time = formatCreatedAt(rtRawCreated),
                 createdAtEpoch = parseCreatedAtEpoch(rtRawCreated),
                 text = if (rtIsLong) stripTrailingFullTextTag(rtRawText) else rtRawText,

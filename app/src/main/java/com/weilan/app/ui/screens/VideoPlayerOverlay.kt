@@ -85,7 +85,15 @@ fun VideoPlayerOverlay(
     onRefreshUrl: () -> Unit = {},
     onOpenWebFallback: (String, String) -> Unit = { _, _ -> }
 ) {
+    val isQuotedVideo = post.videoMeta == null && post.quote?.videoMeta != null
     val video = post.videoMeta ?: post.quote?.videoMeta ?: return
+    val videoAuthor = if (isQuotedVideo) {
+        post.quote?.author?.removePrefix("@")?.ifBlank { "原博主" } ?: post.author
+    } else {
+        post.author
+    }
+    val videoAvatarUrl = if (isQuotedVideo) post.quote?.avatarUrl else post.avatarUrl
+    val videoAvatarChar = videoAuthor.firstOrNull()?.toString() ?: post.avatarChar
     val context = LocalContext.current
     val activity = context as? Activity
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -452,15 +460,15 @@ fun VideoPlayerOverlay(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         GradientAvatar(
-                            char = post.avatarChar,
+                            char = videoAvatarChar,
                             startColor = post.avatarStart,
                             endColor = post.avatarEnd,
                             size = if (isLandscape) 26.dp else 30.dp,
-                            avatarUrl = post.avatarUrl
+                            avatarUrl = videoAvatarUrl
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = post.author,
+                            text = videoAuthor,
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,

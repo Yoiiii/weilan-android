@@ -81,6 +81,7 @@ data class QuotePost(
     val rawMid: String = "",
     val authorUid: String = "",
     val author: String,
+    val avatarUrl: String? = null,
     val time: String,
     val createdAtEpoch: Long = 0L,
     val text: String,
