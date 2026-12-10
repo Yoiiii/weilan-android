@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -255,6 +256,39 @@ fun HomeScreen(
         }
 
         val posts = state.filteredPosts
+
+        // Restore exact scroll anchor (postId + pixel offset) after cold start / process kill
+        LaunchedEffect(posts, state.pendingRestoreAnchor) {
+            val anchor = state.pendingRestoreAnchor ?: return@LaunchedEffect
+            if (posts.isEmpty()) return@LaunchedEffect
+            val targetIdx = posts.indexOfFirst { it.id == anchor.first }
+            if (targetIdx >= 0) {
+                listState.scrollToItem(targetIdx, anchor.second.coerceAtLeast(0))
+            }
+            viewModel.consumePendingRestoreAnchor()
+        }
+
+        // Persist current reading anchor whenever scrolling settles or leaving screen
+        LaunchedEffect(listState, posts) {
+            snapshotFlow { listState.isScrollInProgress }
+                .distinctUntilChanged()
+                .collect { inProgress ->
+                    if (!inProgress && posts.isNotEmpty() && state.pendingRestoreAnchor == null) {
+                        val idx = listState.firstVisibleItemIndex.coerceIn(0, posts.lastIndex)
+                        val anchorPost = posts[idx]
+                        viewModel.saveHomeScrollAnchor(anchorPost.id, listState.firstVisibleItemScrollOffset)
+                    }
+                }
+        }
+        DisposableEffect(posts) {
+            onDispose {
+                if (posts.isNotEmpty() && state.pendingRestoreAnchor == null) {
+                    val idx = listState.firstVisibleItemIndex.coerceIn(0, posts.lastIndex)
+                    viewModel.saveHomeScrollAnchor(posts[idx].id, listState.firstVisibleItemScrollOffset)
+                }
+            }
+        }
+
         LaunchedEffect(
             listState,
             posts.size,

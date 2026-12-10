@@ -275,7 +275,15 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                 elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
                 modifier = Modifier.size(54.dp)
             ) {
-                Icon(HtmlOutlineIcons.EditPen, contentDescription = fabAction, modifier = Modifier.size(22.dp))
+                Icon(
+                    imageVector = if (state.customSettings.dockIconStyle == "filled") {
+                        Icons.Rounded.Edit
+                    } else {
+                        HtmlOutlineIcons.EditPen
+                    },
+                    contentDescription = fabAction,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
 
@@ -932,26 +940,16 @@ private object HtmlOutlineIcons {
             path(
                 fill = null,
                 stroke = stroke,
-                strokeLineWidth = 2.2f,
+                strokeLineWidth = 2.1f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             ) {
-                moveTo(12f, 20f)
-                horizontalLineTo(21f)
-            }
-            path(
-                fill = null,
-                stroke = stroke,
-                strokeLineWidth = 2.2f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round
-            ) {
-                moveTo(16.5f, 3.5f)
+                moveTo(17.5f, 3.5f)
                 arcToRelative(2.121f, 2.121f, 0f, false, true, 3f, 3f)
-                lineTo(7f, 19f)
-                lineTo(3f, 20f)
-                lineTo(4f, 16f)
-                lineTo(16.5f, 3.5f)
+                lineTo(7.5f, 19.5f)
+                lineTo(3f, 21f)
+                lineTo(4.5f, 16.5f)
+                lineTo(17.5f, 3.5f)
                 close()
             }
         }.build()

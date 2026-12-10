@@ -76,6 +76,7 @@ data class WeilanUiState(
     val savedAccounts: List<StoredSession> = emptyList(),
     val currentTab: MainTab = MainTab.HOME,
     val homeScrollToTopSignal: Int = 0,
+    val pendingRestoreAnchor: Pair<Long, Int>? = null,
     val feedSegment: FeedSegment = FeedSegment.FOLLOWING,
     val feedFilter: FeedFilter = FeedFilter.ALL,
     val activeHotChannel: String = "推荐",
@@ -227,9 +228,16 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                 var loadedCache = false
                 feedCacheRepo.load()?.let { cached ->
                     loadedCache = cached.posts.isNotEmpty()
+                    val restoreAnchor = if (stored.lastHomeAnchorPostId != 0L) {
+                        stored.lastHomeAnchorPostId to stored.lastHomeAnchorOffset
+                    } else null
                     _uiState.update {
                         if (it.posts.isEmpty()) {
-                            it.copy(posts = cached.posts, nextMaxId = cached.nextMaxId)
+                            it.copy(
+                                posts = cached.posts,
+                                nextMaxId = cached.nextMaxId,
+                                pendingRestoreAnchor = restoreAnchor
+                            )
                         } else it
                     }
                 }
@@ -523,7 +531,7 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
                     s.copy(
                         posts = mergedPosts,
                         lastReadDividerBeforePostId = dividerBeforeId,
-                        homeScrollToTopSignal = if (newCount != 0 || !hasOverlap) s.homeScrollToTopSignal + 1 else s.homeScrollToTopSignal,
+                        homeScrollToTopSignal = if (!isColdStart && (newCount != 0 || !hasOverlap)) s.homeScrollToTopSignal + 1 else s.homeScrollToTopSignal,
                         nextMaxId = resolvedNextMaxId,
                         isRefreshingFeed = false,
                         isPullRefreshingFeed = false,
@@ -1787,6 +1795,19 @@ class WeilanViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (_uiState.value.dockHiddenByScroll != hidden) {
             _uiState.update { it.copy(dockHiddenByScroll = hidden) }
+        }
+    }
+
+    fun saveHomeScrollAnchor(postId: Long, offset: Int) {
+        if (postId == 0L) return
+        viewModelScope.launch {
+            prefsRepo.saveHomeScrollAnchor(postId, offset)
+        }
+    }
+
+    fun consumePendingRestoreAnchor() {
+        if (_uiState.value.pendingRestoreAnchor != null) {
+            _uiState.update { it.copy(pendingRestoreAnchor = null) }
         }
     }
 

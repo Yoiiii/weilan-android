@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -122,6 +124,8 @@ data class StoredAppSettings(
     val browseHistory: List<BrowseHistoryItem> = emptyList(),
     val drafts: List<PostDraft> = emptyList(),
     val lastSeenPostIds: Set<String> = emptySet(),
+    val lastHomeAnchorPostId: Long = 0L,
+    val lastHomeAnchorOffset: Int = 0,
     val session: StoredSession = StoredSession(),
     val savedAccounts: List<StoredSession> = emptyList()
 )
@@ -142,6 +146,8 @@ class PreferencesRepository(private val context: Context) {
         val POST_DRAFTS = stringPreferencesKey("post_drafts")
         val CUSTOM_SETTINGS = stringPreferencesKey("custom_settings_json")
         val LAST_SEEN_POST_IDS = stringSetPreferencesKey("last_seen_post_ids")
+        val LAST_HOME_ANCHOR_POST_ID = longPreferencesKey("last_home_anchor_post_id")
+        val LAST_HOME_ANCHOR_OFFSET = intPreferencesKey("last_home_anchor_offset")
         val COOKIE = stringPreferencesKey("weibo_cookie")
         val XSRF = stringPreferencesKey("weibo_xsrf")
         val UID = stringPreferencesKey("weibo_uid")
@@ -223,6 +229,8 @@ class PreferencesRepository(private val context: Context) {
             browseHistory = browseHistory,
             drafts = drafts,
             lastSeenPostIds = p[Keys.LAST_SEEN_POST_IDS] ?: emptySet(),
+            lastHomeAnchorPostId = p[Keys.LAST_HOME_ANCHOR_POST_ID] ?: 0L,
+            lastHomeAnchorOffset = p[Keys.LAST_HOME_ANCHOR_OFFSET] ?: 0,
             session = currentSession,
             savedAccounts = mergedAccounts
         )
@@ -274,6 +282,13 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun saveLastSeenPostIds(ids: Set<String>) {
         context.weilanDataStore.edit { it[Keys.LAST_SEEN_POST_IDS] = ids }
+    }
+
+    suspend fun saveHomeScrollAnchor(postId: Long, offset: Int) {
+        context.weilanDataStore.edit {
+            it[Keys.LAST_HOME_ANCHOR_POST_ID] = postId
+            it[Keys.LAST_HOME_ANCHOR_OFFSET] = offset.coerceAtLeast(0)
+        }
     }
 
     suspend fun saveSession(session: StoredSession) {
