@@ -31,6 +31,12 @@ private data class CachedMediaArt(
 )
 
 @Serializable
+private data class CachedVideoQualityOption(
+    val label: String,
+    val url: String
+)
+
+@Serializable
 private data class CachedVideoMeta(
     val title: String,
     val duration: String,
@@ -39,7 +45,8 @@ private data class CachedVideoMeta(
     val endColor: Long,
     val coverUrl: String? = null,
     val streamUrl: String? = null,
-    val pageUrl: String? = null
+    val pageUrl: String? = null,
+    val qualityUrls: List<CachedVideoQualityOption> = emptyList()
 )
 
 @Serializable
@@ -260,7 +267,8 @@ class FeedCacheRepository(private val context: Context) {
         endColor = endColor.value.toLong(),
         coverUrl = coverUrl,
         streamUrl = streamUrl,
-        pageUrl = pageUrl
+        pageUrl = pageUrl,
+        qualityUrls = qualityUrls.map { CachedVideoQualityOption(it.label, it.url) }
     )
 
     private fun CachedVideoMeta.toModel() = VideoMeta(
@@ -271,7 +279,8 @@ class FeedCacheRepository(private val context: Context) {
         endColor = Color(endColor.toULong()),
         coverUrl = coverUrl,
         streamUrl = streamUrl,
-        pageUrl = pageUrl
+        pageUrl = pageUrl,
+        qualityUrls = qualityUrls.map { VideoQualityOption(it.label, it.url) }
     )
 
     private fun QuotePost.toCache() = CachedQuotePost(

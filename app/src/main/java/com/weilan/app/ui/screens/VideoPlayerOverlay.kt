@@ -1,9 +1,12 @@
 package com.weilan.app.ui.screens
 
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.MediaPlayer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.widget.VideoView
@@ -37,14 +40,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import com.weilan.app.data.VideoQualityOption
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -75,10 +82,18 @@ import com.weilan.app.data.WeiboPost
 import com.weilan.app.ui.components.GradientAvatar
 import kotlinx.coroutines.delay
 
+private fun isDeviceOnWifi(context: Context): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+}
+
 @Composable
 fun VideoPlayerOverlay(
     post: WeiboPost,
     cookie: String = "",
+    preferredQualityMode: String = "标清",
     onClose: () -> Unit,
     onLikeClick: () -> Unit,
     onCommentClick: () -> Unit,
@@ -97,6 +112,30 @@ fun VideoPlayerOverlay(
     val context = LocalContext.current
     val activity = context as? Activity
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    // Build available quality list (highest -> lowest)
+    val qualityList = remember(video.qualityUrls, video.streamUrl) {
+        when {
+            video.qualityUrls.isNotEmpty() -> video.qualityUrls
+            !video.streamUrl.isNullOrBlank() -> listOf(VideoQualityOption("高清", video.streamUrl))
+            else -> emptyList()
+        }
+    }
+    val onWifi = remember { isDeviceOnWifi(context) }
+    val initialQualityIdx = remember(qualityList, onWifi, preferredQualityMode) {
+        if (qualityList.isEmpty()) 0
+        else if (onWifi) 0 // Wi-Fi 默认最高清
+        else when (preferredQualityMode) {
+            "超清 1080P" -> 0
+            "高清 720P" -> qualityList.indexOfFirst { it.label == "720P" || it.label == "高清" }.takeIf { it >= 0 } ?: 0
+            else -> qualityList.lastIndex // 移动网络默认标清省流
+        }
+    }
+    var selectedQualityIdx by remember(post.id, qualityList.size) { mutableIntStateOf(initialQualityIdx) }
+    var qualityMenuExpanded by remember { mutableStateOf(false) }
+    var pendingSeekMs by remember { mutableIntStateOf(0) }
+
+    val activeQuality = qualityList.getOrNull(selectedQualityIdx.coerceIn(0, (qualityList.size - 1).coerceAtLeast(0)))
 
     var playing by remember { mutableStateOf(true) }
     var muted by remember { mutableStateOf(false) }
@@ -184,7 +223,7 @@ fun VideoPlayerOverlay(
         seekFeedback = if (deltaMs > 0) "+10s" else "-10s"
     }
 
-    val currentStreamUrl = video.streamUrl
+    val currentStreamUrl = activeQuality?.url ?: video.streamUrl
     val webFallbackUrl = video.pageUrl ?: "https://m.weibo.cn/detail/${post.rawMid}"
 
     Box(
@@ -209,6 +248,11 @@ fun VideoPlayerOverlay(
                             errorMessage = null
                             mp.isLooping = true
                             durationMs = mp.duration.coerceAtLeast(0)
+                            if (pendingSeekMs > 0 && pendingSeekMs < durationMs) {
+                                runCatching { mp.seekTo(pendingSeekMs) }
+                                positionMs = pendingSeekMs
+                                pendingSeekMs = 0
+                            }
                             val vol = if (muted) 0f else 1f
                             runCatching { mp.setVolume(vol, vol) }
                             if (playing) mp.start()
@@ -399,6 +443,73 @@ fun VideoPlayerOverlay(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (qualityList.isNotEmpty()) {
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0x55000000))
+                                .clickable { qualityMenuExpanded = true }
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = activeQuality?.label ?: "清晰度",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = qualityMenuExpanded,
+                            onDismissRequest = { qualityMenuExpanded = false },
+                            containerColor = Color(0xEE181B22),
+                            shape = WeilanRadius.SheetShape
+                        ) {
+                            qualityList.forEachIndexed { idx, opt ->
+                                val isSelected = idx == selectedQualityIdx
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = opt.label,
+                                                color = if (isSelected) Color(0xFFFB7185) else Color.White,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                            if (idx == 0 && onWifi) {
+                                                Text(
+                                                    text = "Wi-Fi 优选",
+                                                    color = Color(0x99FFFFFF),
+                                                    fontSize = 10.sp
+                                                )
+                                            }
+                                        }
+                                    },
+                                    trailingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = Color(0xFFFB7185),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        qualityMenuExpanded = false
+                                        if (idx != selectedQualityIdx) {
+                                            pendingSeekMs = positionMs
+                                            selectedQualityIdx = idx
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .size(34.dp)

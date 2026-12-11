@@ -54,6 +54,11 @@ data class MediaArt(
         get() = badge == "长图" || (width > 0 && height > 0 && height > width * 2.2f)
 }
 
+data class VideoQualityOption(
+    val label: String,
+    val url: String
+)
+
 data class VideoMeta(
     val title: String,
     val duration: String,
@@ -62,7 +67,8 @@ data class VideoMeta(
     val endColor: Color = Color(0xFF4F46E5),
     val coverUrl: String? = null,
     val streamUrl: String? = null,
-    val pageUrl: String? = null
+    val pageUrl: String? = null,
+    val qualityUrls: List<VideoQualityOption> = emptyList()
 )
 
 data class ArticleCard(

@@ -421,6 +421,7 @@ fun WeilanApp(viewModel: WeilanViewModel) {
                 VideoPlayerOverlay(
                     post = post,
                     cookie = state.session.cookie,
+                    preferredQualityMode = state.customSettings.videoQualityMode,
                     onClose = { viewModel.closeVideo() },
                     onLikeClick = { viewModel.toggleLike(post.id) },
                     onCommentClick = {

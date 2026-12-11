@@ -1083,20 +1083,26 @@ class WeiboApiClient {
         if (pageType != "video" && pageInfo.obj("media_info") == null && pageInfo.obj("urls") == null) return null
         val mediaInfo = pageInfo.obj("media_info")
         val urls = pageInfo.obj("urls")
-        val rawCandidates = listOfNotNull(
-            urls?.str("mp4_720p_mp4"),
-            mediaInfo?.str("mp4_720p_mp4"),
-            urls?.str("mp4_hd_mp4"),
-            mediaInfo?.str("mp4_hd_url"),
-            mediaInfo?.str("stream_url_hd"),
-            urls?.str("mp4_ld_mp4"),
-            mediaInfo?.str("mp4_sd_url"),
-            mediaInfo?.str("stream_url")
+
+        // Collect all distinct quality tiers ordered from highest to lowest
+        val labeledCandidates = listOf(
+            "1080P" to listOf(urls?.str("mp4_1080p_mp4"), mediaInfo?.str("mp4_1080p_mp4"), mediaInfo?.str("mp4_1080p_url")),
+            "720P" to listOf(urls?.str("mp4_720p_mp4"), mediaInfo?.str("mp4_720p_mp4"), mediaInfo?.str("mp4_720p_url")),
+            "高清" to listOf(urls?.str("mp4_hd_mp4"), mediaInfo?.str("mp4_hd_url"), mediaInfo?.str("stream_url_hd")),
+            "标清" to listOf(urls?.str("mp4_ld_mp4"), mediaInfo?.str("mp4_sd_url"), mediaInfo?.str("stream_url"))
         )
-        val streamUrl = rawCandidates
-            .map { fixUrl(it) }
-            .firstOrNull { it.startsWith("http") }
-            .orEmpty()
+        val seenUrls = HashSet<String>()
+        val qualityOptions = mutableListOf<VideoQualityOption>()
+        for ((label, rawList) in labeledCandidates) {
+            val resolved = rawList
+                .filterNotNull()
+                .map { fixUrl(it) }
+                .firstOrNull { it.startsWith("http") && seenUrls.add(it) }
+            if (resolved != null) {
+                qualityOptions += VideoQualityOption(label = label, url = resolved)
+            }
+        }
+        val streamUrl = qualityOptions.firstOrNull()?.url.orEmpty()
         val pageUrl = fixUrl(
             pageInfo.str("page_url")
                 ?: mediaInfo?.str("h5_url")
@@ -1112,7 +1118,8 @@ class WeiboApiClient {
             views = pageInfo.str("content2").orEmpty().ifBlank { "高清播放" },
             coverUrl = coverUrl.ifBlank { null },
             streamUrl = streamUrl.ifBlank { null },
-            pageUrl = pageUrl.ifBlank { null }
+            pageUrl = pageUrl.ifBlank { null },
+            qualityUrls = qualityOptions
         )
     }
 
